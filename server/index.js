@@ -71,6 +71,29 @@ const SCHEMA = {
   },
 };
 
+// Models sometimes write a LaTeX command with a single backslash inside JSON, so
+// "\triangle", "\frac", "\neq", "\right", "\beta" arrive as a tab, form feed,
+// newline, carriage return or backspace. Those characters never belong in one line
+// of LaTeX, so turn them back into the backslash they stood for.
+const BROKEN_ESCAPES = { "\t": "\\t", "\f": "\\f", "\n": "\\n", "\r": "\\r", "\b": "\\b" };
+function repairResult(result) {
+  for (const step of result?.steps ?? []) {
+    if (typeof step.latex === "string") step.latex = step.latex.replace(/[\t\f\n\r\b]/g, (c) => BROKEN_ESCAPES[c]);
+  }
+  return result;
+}
+
+// A single backslash before a letter that is not a JSON escape ("\left", "\sqrt",
+// "\cdot", "\underline") makes the whole JSON invalid; double those backslashes first.
+function parseModelJson(text) {
+  try {
+    return repairResult(JSON.parse(text));
+  } catch {
+    const fixed = text.replace(/\\(?=[^"\\/bfnrtu]|u(?![0-9a-fA-F]{4}))/g, "\\\\");
+    return repairResult(JSON.parse(fixed));
+  }
+}
+
 const app = express();
 app.use(express.json({ limit: "25mb" }));
 
@@ -112,7 +135,7 @@ app.post("/api/recognize", async (req, res) => {
       if (!response.text) {
         return res.status(422).json({ error: "Gemini returned no result for this image. Try a clearer photo." });
       }
-      return res.json(JSON.parse(response.text));
+      return res.json(parseModelJson(response.text));
     } catch (error) {
       console.error(error);
       const status = error.status ?? 500;
@@ -162,7 +185,7 @@ app.post("/api/recognize", async (req, res) => {
       .filter((b) => b.type === "text")
       .map((b) => b.text)
       .join("");
-    res.json(JSON.parse(text));
+    res.json(parseModelJson(text));
   } catch (error) {
     console.error(error);
     if (error instanceof Anthropic.CredentialsError || error instanceof Anthropic.AuthenticationError) {
