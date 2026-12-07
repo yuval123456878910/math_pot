@@ -26,11 +26,12 @@ Reading the page:
 - A line that begins with "=" (or ⇒, ⇔) continues the previous expression: keep it as its own step and start its latex with that relation (e.g. "= 2x + 4").
 - Ignore crossed-out / scribbled-out work. Put margin side-calculations as their own step with kind "side".
 - Text written in words (any language, e.g. Hebrew or English) goes inside \\text{...} or into the explanation, keeping the original language.
-- Transcribe what is WRITTEN. Do not fix the student's mistakes in the latex; if a step looks mathematically wrong, say so in "warning".
+- Transcribe ONLY what is WRITTEN. Never solve, complete, simplify or continue the math yourself: do not add steps, results or a final answer that are not on the page. If the page only shows a question, return only that question. Do not fix the student's mistakes in the latex; if a step looks mathematically wrong, say so in "warning".
+- Only use \\boxed if the writer actually drew a box around something.
 
 Output for each step:
-- latex: KaTeX-compatible LaTeX for that one line, no surrounding $ or \\[ \\]. Do not use \\begin{align}; one line per step. You may use \\text, \\frac, \\sqrt, \\cdot, \\Rightarrow, \\boxed, matrices via \\begin{pmatrix}, cases via \\begin{cases}.
-- kind: "given" (problem statement / data), "step", "side" (side calculation), or "answer" (final result).
+- latex: KaTeX-compatible LaTeX for that one line, no surrounding $ or \\[ \\]. Do not use \\begin{align}; one line per step. You may use \\text, \\frac, \\sqrt, \\cdot, \\Rightarrow, matrices via \\begin{pmatrix}, cases via \\begin{cases}.
+- kind: "given" (problem statement / data), "step" (any written line of work, including the last one), or "side" (side calculation).
 - explanation: one short sentence explaining what was done in this step (e.g. "Subtract 3 from both sides"). Write it in the same language as the text on the page; English if the page has no words.
 - warning: empty string, or a short note if the step is unreadable/uncertain or looks mathematically wrong.
 
@@ -39,9 +40,8 @@ If the image contains no math, return an empty steps array and explain in "notes
 const SCHEMA = {
   type: "object",
   additionalProperties: false,
-  required: ["title", "steps", "notes"],
+  required: ["steps", "notes"],
   properties: {
-    title: { type: "string", description: "Short title for the problem, e.g. 'Solve for x'" },
     notes: { type: "string", description: "Anything the reader should know about the transcription; empty if none" },
     steps: {
       type: "array",
@@ -51,7 +51,7 @@ const SCHEMA = {
         required: ["latex", "kind", "explanation", "warning"],
         properties: {
           latex: { type: "string" },
-          kind: { type: "string", enum: ["given", "step", "side", "answer"] },
+          kind: { type: "string", enum: ["given", "step", "side"] },
           explanation: { type: "string" },
           warning: { type: "string" },
         },

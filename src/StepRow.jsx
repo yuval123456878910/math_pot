@@ -1,7 +1,7 @@
 import { useState } from "react";
 import Tex from "./Tex.jsx";
 
-const KIND_LABEL = { given: "Given", step: "Step", side: "Side calc", answer: "Answer" };
+const KIND_LABEL = { given: "Given", step: "Step", side: "Side calc" };
 
 export default function StepRow({ step, index, total, onChange, onMove, onDelete }) {
   const [editing, setEditing] = useState(false);

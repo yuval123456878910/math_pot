@@ -12,7 +12,6 @@ const DEFAULT_OPTS = {
   showNumbers: true,
   showExplanations: true,
   showTitle: true,
-  boxAnswer: true,
   theme: "light",
 };
 
@@ -33,7 +32,8 @@ export default function App() {
   const [error, setError] = useState("");
   const [title, setTitle] = useState(saved.title ?? "");
   const [notes, setNotes] = useState(saved.notes ?? "");
-  const [steps, setSteps] = useState(saved.steps ?? []);
+  // Older saved lines may still carry the removed "answer" kind.
+  const [steps, setSteps] = useState((saved.steps ?? []).map((s) => (s.kind === "answer" ? { ...s, kind: "step" } : s)));
   const [opts, setOpts] = useState({ ...DEFAULT_OPTS, ...saved.opts });
   const [toast, setToast] = useState("");
   const [dragOver, setDragOver] = useState(false);
@@ -88,7 +88,7 @@ export default function App() {
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || `Server error ${res.status}`);
-      setTitle(data.title || "");
+      setTitle("");
       setNotes(data.notes || "");
       setSteps(
         (data.steps || []).map((s) => ({
@@ -310,7 +310,6 @@ export default function App() {
                 disabled={!hasExplanations}
               />
               <Toggle label="Title" checked={opts.showTitle} onChange={(v) => setOpt("showTitle", v)} />
-              <Toggle label="Box the answer" checked={opts.boxAnswer} onChange={(v) => setOpt("boxAnswer", v)} />
               <div className="seg">
                 {["light", "soft", "dark"].map((t) => (
                   <button key={t} className={opts.theme === t ? "on" : ""} onClick={() => setOpt("theme", t)}>

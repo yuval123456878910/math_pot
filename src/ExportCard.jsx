@@ -13,7 +13,7 @@ const ExportCard = forwardRef(function ExportCard({ title, steps, opts }, ref) {
           <li key={s.id} className={`export-step kind-${s.kind}`}>
             {opts.showNumbers && <span className="export-num">{i + 1}</span>}
             <div className="export-content">
-              <Tex latex={s.kind === "answer" && opts.boxAnswer ? `\\boxed{${s.latex}}` : s.latex} />
+              <Tex latex={s.latex} />
               {opts.showExplanations && s.explanation && (
                 <div className="export-expl" dir="auto">{s.explanation}</div>
               )}
