@@ -4,7 +4,7 @@ const SAVED_CAMERA = "photo-math-camera";
 
 // Full-screen live camera. Needs a secure context (https or localhost).
 // Phones often have several cameras (wide, ultra-wide, macro, front); the
-// "Camera n/N" button steps through all of them and remembers the choice.
+// "Switch camera" button steps through all of them and remembers the choice.
 export default function Camera({ onCapture, onClose }) {
   const videoRef = useRef(null);
   const streamRef = useRef(null);
@@ -77,8 +77,6 @@ export default function Camera({ onCapture, onClose }) {
     onCapture(c);
   };
 
-  const cameraLabel = devices.length > 1 ? `Camera ${index + 1}/${devices.length}` : "";
-
   return (
     <div className="camera">
       {/* The video stays mounted so a newly picked camera always has somewhere to play. */}
@@ -97,14 +95,14 @@ export default function Camera({ onCapture, onClose }) {
         <>
           <div className="camera-guide">
             Fit the whole solution inside the frame
-            {current && <small>{cameraLabel}{current.label ? ` · ${current.label}` : ""}</small>}
+            {current?.label && <small>{current.label}</small>}
           </div>
           <div className="camera-bar">
             <button className="btn ghost light" onClick={onClose}>Cancel</button>
             <button className="shutter" onClick={snap} aria-label="Take photo" />
             {devices.length > 1 ? (
               <button className="btn ghost light" onClick={nextCamera} title="Switch to the next camera">
-                🔄 {cameraLabel}
+                Switch camera
               </button>
             ) : (
               <span className="camera-bar-spacer" />
