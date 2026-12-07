@@ -14,7 +14,7 @@ To use it from your phone, open the "Network" address that Vite prints (same Wi-
 
 ## How it works
 
-- `server/index.js`: an Express endpoint sends the photo to Gemini (free) or Claude (`claude-opus-5-5`), both with vision + structured JSON output. The prompt deals with different handwriting styles, multi-column layouts, arrows, `=` continuation lines, side calculations and crossed-out work.
+- `server/index.js`: an Express endpoint sends the photo to Gemini (free) or Claude (`claude-opus-5-5`), both with vision + structured JSON output. The prompt deals with different handwriting styles, multi-column layouts, arrows, `=` continuation lines, side calculations, crossed-out work and geometry proof tables (statement | reason, e.g. טענה | נימוק), which can be exported as a table.
 - `src/`: a React UI where you edit each line's LaTeX (live KaTeX preview), reorder lines, and add explanations (AI-suggested or your own). It renders an export card that becomes a PNG.
 
 Production: `npm run build && npm start`, which serves everything on port 8787 (or `PORT`).

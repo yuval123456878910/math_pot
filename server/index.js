@@ -29,9 +29,19 @@ Reading the page:
 - Transcribe ONLY what is WRITTEN. Never solve, complete, simplify or continue the math yourself: do not add steps, results or a final answer that are not on the page. If the page only shows a question, return only that question. Do not fix the student's mistakes in the latex; if a step looks mathematically wrong, say so in "warning".
 - Only use \\boxed if the writer actually drew a box around something.
 
+Geometry:
+- Geometry proofs are often written as a two-column TABLE: one column of statements/claims (Hebrew: טענה / טענות) and one column of reasons (Hebrew: נימוק / נימוקים; English: reason / justification). In Hebrew pages the statement column is usually on the right and the reason column on the left. Rows may be numbered and separated by drawn lines; a row can span several written lines.
+- For a table, each ROW is one step: the statement goes in "latex" and that row's reason goes in "reason", copied as written in its original language (references like "(1)" or "לפי 2,3" stay as written). Do not make the column headers a step.
+- A reason written next to a line without a table (after a "/", in brackets, or in the margin) also goes in "reason".
+- Lines under a heading like "נתון" / "Given" are kind "given"; the "צ"ל" / "Prove" target is also "given". These headings are not math: leave "נתון:" / "צ"ל:" / "Given:" / "Prove:" out of latex and put the heading word ("נתון", "צ"ל", "Given", "Prove") in "reason" instead.
+- Do not copy the writer's own row labels ("1)", "(1)", "1.") at the start of a line into latex; the app numbers the lines itself. References to them inside a reason ("(1,2,3)") stay as written.
+- Geometry notation: angle \\angle ABC (or \\sphericalangle ABC if written with that sign), triangle \\triangle ABC, congruent \\cong, similar \\sim, parallel \\parallel, perpendicular \\perp, segment \\overline{AB} only if the writer drew the bar, arc \\overset{\\frown}{AB}, degrees 90^\\circ, "therefore" \\therefore.
+- Do not try to transcribe a drawn figure/sketch; only the written text and math. Mention a figure briefly in "notes" if there is one.
+
 Output for each step:
 - latex: KaTeX-compatible LaTeX for that one line, no surrounding $ or \\[ \\]. Do not use \\begin{align}; one line per step. You may use \\text, \\frac, \\sqrt, \\cdot, \\Rightarrow, matrices via \\begin{pmatrix}, cases via \\begin{cases}.
 - kind: "given" (problem statement / data), "step" (any written line of work, including the last one), or "side" (side calculation).
+- reason: the reason/justification the WRITER wrote for this step (reasons column of a proof table, or written beside the line), verbatim; empty string if the writer wrote none. Never invent a reason here.
 - explanation: one short sentence explaining what was done in this step (e.g. "Subtract 3 from both sides"). Write it in the same language as the text on the page; English if the page has no words.
 - warning: empty string, or a short note if the step is unreadable/uncertain or looks mathematically wrong.
 
@@ -48,10 +58,11 @@ const SCHEMA = {
       items: {
         type: "object",
         additionalProperties: false,
-        required: ["latex", "kind", "explanation", "warning"],
+        required: ["latex", "kind", "reason", "explanation", "warning"],
         properties: {
           latex: { type: "string" },
           kind: { type: "string", enum: ["given", "step", "side"] },
+          reason: { type: "string" },
           explanation: { type: "string" },
           warning: { type: "string" },
         },

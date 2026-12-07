@@ -4,6 +4,7 @@ import Camera from "./Camera.jsx";
 import StepRow from "./StepRow.jsx";
 import ExportCard from "./ExportCard.jsx";
 import { prepareImage } from "./imageUtils.js";
+import { lineNumbers } from "./numbering.js";
 
 const STORAGE_KEY = "photo-math-latex:v1";
 const uid = () => Math.random().toString(36).slice(2, 10);
@@ -91,16 +92,20 @@ export default function App() {
       if (!res.ok) throw new Error(data.error || `Server error ${res.status}`);
       setTitle("");
       setNotes(data.notes || "");
-      setSteps(
-        (data.steps || []).map((s) => ({
-          id: uid(),
-          latex: s.latex,
-          kind: s.kind,
-          warning: s.warning,
-          suggestion: s.explanation,
-          explanation: "",
-        }))
-      );
+      const next = (data.steps || []).map((s) => ({
+        id: uid(),
+        latex: s.latex,
+        kind: s.kind,
+        warning: s.warning,
+        suggestion: s.explanation,
+        // A reason the writer wrote (e.g. the reasons column of a geometry proof table) is kept as-is.
+        explanation: s.reason || "",
+      }));
+      setSteps(next);
+      // A proof table on the page → show it as a table.
+      if (next.filter((s) => s.explanation).length >= 2) {
+        setOpts((o) => ({ ...o, showExplanations: true, explStyle: "table" }));
+      }
       if (!data.steps?.length) setError(data.notes || "No math found in this photo.");
     } catch (e) {
       setError(e.message);
@@ -166,6 +171,15 @@ export default function App() {
   }
 
   async function copyLatex() {
+    if (opts.explStyle === "table" && steps.some((s) => s.explanation)) {
+      const rows = steps
+        .map((s, i) => `  ${opts.showNumbers ? `${numbers[i] ?? ""} & ` : ""}$${s.latex}$ & ${s.explanation || ""} \\\\ \\hline`)
+        .join("\n");
+      const cols = opts.showNumbers ? "|r|l|l|" : "|l|l|";
+      await navigator.clipboard.writeText(`\\begin{tabular}{${cols}}\n  \\hline\n${rows}\n\\end{tabular}`);
+      setToast("LaTeX table copied");
+      return;
+    }
     const body = steps
       .map((s, i) => {
         const line = `  \\item $\\displaystyle ${s.latex}$`;
@@ -180,6 +194,7 @@ export default function App() {
   }
 
   const setOpt = (k, v) => setOpts((o) => ({ ...o, [k]: v }));
+  const numbers = lineNumbers(steps, opts);
   const hasExplanations = steps.some((s) => s.explanation);
   const hasSuggestions = steps.some((s) => s.suggestion && !s.explanation);
 
@@ -288,6 +303,7 @@ export default function App() {
                     key={s.id}
                     step={s}
                     index={i}
+                    number={numbers[i]}
                     total={steps.length}
                     onChange={(n) => updateStep(i, n)}
                     onMove={(d) => moveStep(i, d)}
@@ -315,7 +331,7 @@ export default function App() {
               />
               {opts.showExplanations && hasExplanations && (
                 <div className="seg" title="Where explanations go">
-                  {[["inline", "line / explanation"], ["box", "box below"]].map(([k, label]) => (
+                  {[["inline", "line / explanation"], ["table", "table"], ["box", "box below"]].map(([k, label]) => (
                     <button key={k} className={opts.explStyle === k ? "on" : ""} onClick={() => setOpt("explStyle", k)}>
                       {label}
                     </button>
@@ -333,7 +349,7 @@ export default function App() {
             </div>
 
             <div className="preview-wrap">
-              <ExportCard ref={exportRef} title={title} steps={steps} opts={opts} />
+              <ExportCard ref={exportRef} title={title} steps={steps} opts={opts} numbers={numbers} />
             </div>
 
             <div className="btn-row">

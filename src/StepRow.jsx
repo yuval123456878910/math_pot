@@ -3,7 +3,7 @@ import Tex from "./Tex.jsx";
 
 const KIND_LABEL = { given: "Given", step: "Step", side: "Side calc" };
 
-export default function StepRow({ step, index, total, onChange, onMove, onDelete }) {
+export default function StepRow({ step, index, number, total, onChange, onMove, onDelete }) {
   const [editing, setEditing] = useState(false);
   const [explaining, setExplaining] = useState(Boolean(step.explanation));
 
@@ -13,7 +13,7 @@ export default function StepRow({ step, index, total, onChange, onMove, onDelete
     <li className={`step kind-${step.kind}`}>
       <div className="step-body">
         <div className="step-top">
-          <div className="step-num">{index + 1}</div>
+          <div className={`step-num ${number == null ? "unnumbered" : ""}`}>{number ?? "–"}</div>
           <button className="step-tex" onClick={() => setEditing((e) => !e)} title="Click to edit LaTeX">
             <Tex latex={step.latex} />
           </button>
