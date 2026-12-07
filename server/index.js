@@ -37,6 +37,7 @@ Geometry:
 - Lines under a heading like "נתון" / "Given" are kind "given"; the "צ"ל" / "Prove" target is also "given". These headings are not math: leave "נתון:" / "צ"ל:" / "Given:" / "Prove:" out of latex and put the heading word ("נתון", "צ"ל", "Given", "Prove") in "reason" instead.
 - Do not copy the writer's own row labels ("1)", "(1)", "1.") at the start of a line into latex; the app numbers the lines itself. References to them inside a reason ("(1,2,3)") stay as written.
 - Geometry notation: angle \\angle ABC (or \\sphericalangle ABC if written with that sign), triangle \\triangle ABC, congruent \\cong, similar \\sim, parallel \\parallel, perpendicular \\perp, segment \\overline{AB} only if the writer drew the bar, arc \\overset{\\frown}{AB}, degrees 90^\\circ, "therefore" \\therefore.
+- Transcribe EVERY row of a table, including the last row and rows whose statement is mostly words (e.g. "BD חוצה זווית ∢ADC" becomes "BD \\text{ חוצה זווית } \\angle ADC"). Never skip, merge or invent rows; the given / prove lines above a table are not extra rows.
 - Do not try to transcribe a drawn figure/sketch; only the written text and math. Mention a figure briefly in "notes" if there is one.
 
 Output for each step:
@@ -47,13 +48,20 @@ Output for each step:
 - explanation: one short sentence explaining what was done in this step (e.g. "Subtract 3 from both sides"). Write it in the same language as the text on the page; English if the page has no words.
 - warning: empty string, or a short note if the step is unreadable/uncertain or looks mathematically wrong.
 
+Orientation: if the page is sideways or upside down, set "rotation" to how many degrees the photo must be turned CLOCKWISE to make the writing upright (the top of the letters currently points LEFT → "90"; points RIGHT → "270"; points DOWN → "180"), and still transcribe as well as you can. "0" if the writing is already upright.
+
 If the image contains no math, return an empty steps array and explain in "notes".`;
 
 const SCHEMA = {
   type: "object",
   additionalProperties: false,
-  required: ["steps", "notes"],
+  required: ["rotation", "steps", "notes"],
   properties: {
+    rotation: {
+      type: "string",
+      enum: ["0", "90", "180", "270"],
+      description: "Degrees the photo must be turned CLOCKWISE so the writing is upright; 0 if it already is",
+    },
     notes: { type: "string", description: "Anything the reader should know about the transcription; empty if none" },
     steps: {
       type: "array",

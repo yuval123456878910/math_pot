@@ -3,7 +3,7 @@ import { toBlob } from "html-to-image";
 import Camera from "./Camera.jsx";
 import StepRow from "./StepRow.jsx";
 import ExportCard from "./ExportCard.jsx";
-import { prepareImage } from "./imageUtils.js";
+import { prepareImage, rotateImage } from "./imageUtils.js";
 import { lineNumbers } from "./numbering.js";
 
 const STORAGE_KEY = "photo-math-latex:v1";
@@ -80,16 +80,28 @@ export default function App() {
 
   async function recognize() {
     if (!photo) return;
-    setLoading(true);
+    setLoading("Reading handwriting…");
     setError("");
     try {
-      const res = await fetch("/api/recognize", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ image: photo.base64, mediaType: photo.mediaType, hint }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || `Server error ${res.status}`);
+      const read = async (p) => {
+        const res = await fetch("/api/recognize", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ image: p.base64, mediaType: p.mediaType, hint }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || `Server error ${res.status}`);
+        return data;
+      };
+      let current = photo;
+      let data = await read(current);
+      // A sideways or upside-down page is read much less reliably: turn it upright and read again.
+      for (let turns = 0; turns < 2 && Number(data.rotation) > 0; turns++) {
+        setLoading("Page is turned — straightening it and reading again…");
+        current = await rotateImage(current, Number(data.rotation));
+        setPhoto(current);
+        data = await read(current);
+      }
       setTitle("");
       setNotes(data.notes || "");
       const next = (data.steps || []).map((s) => ({
@@ -241,7 +253,12 @@ export default function App() {
             <button className="btn primary" onClick={openCamera}>📷 Take photo</button>
             <button className="btn" onClick={() => fileRef.current?.click()}>⬆ Upload</button>
             {photo && (
-              <button className="btn ghost" onClick={() => setPhoto(null)}>Clear</button>
+              <>
+                <button className="btn" disabled={Boolean(loading)} onClick={async () => setPhoto(await rotateImage(photo, 90))} title="Turn the photo a quarter turn clockwise">
+                  ⟳ Rotate
+                </button>
+                <button className="btn ghost" onClick={() => setPhoto(null)}>Clear</button>
+              </>
             )}
           </div>
           <input
@@ -270,7 +287,7 @@ export default function App() {
           />
 
           <button className="btn primary wide" disabled={!photo || loading} onClick={recognize}>
-            {loading ? <span className="spinner" /> : "✨"} {loading ? "Reading handwriting…" : "Convert to LaTeX"}
+            {loading ? <span className="spinner" /> : "✨"} {loading || "Convert to LaTeX"}
           </button>
           {loading && <p className="muted small">Hard-to-read pages can take up to a minute.</p>}
           {error && <div className="error">{error}</div>}

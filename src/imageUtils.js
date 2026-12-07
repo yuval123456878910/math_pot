@@ -39,3 +39,20 @@ async function loadBitmap(source) {
     URL.revokeObjectURL(url);
   }
 }
+
+// Turn a prepared photo clockwise by 90, 180 or 270 degrees.
+export async function rotateImage(photo, degrees) {
+  const img = new Image();
+  img.src = photo.dataUrl;
+  await img.decode();
+  const quarter = ((degrees / 90) % 4 + 4) % 4;
+  const canvas = document.createElement("canvas");
+  canvas.width = quarter % 2 ? img.height : img.width;
+  canvas.height = quarter % 2 ? img.width : img.height;
+  const ctx = canvas.getContext("2d");
+  ctx.translate(canvas.width / 2, canvas.height / 2);
+  ctx.rotate((quarter * Math.PI) / 2);
+  ctx.drawImage(img, -img.width / 2, -img.height / 2);
+  const dataUrl = canvas.toDataURL("image/jpeg", 0.9);
+  return { dataUrl, base64: dataUrl.split(",")[1], mediaType: "image/jpeg" };
+}
