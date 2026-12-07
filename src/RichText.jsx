@@ -35,32 +35,36 @@ export function splitMath(text) {
     delimited.lastIndex = 0;
     let last = 0;
     for (const m of text.matchAll(delimited)) {
-      if (m.index > last) out.push({ text: text.slice(last, m.index) });
+      if (m.index > last) out.push({ text: unwrapText(text.slice(last, m.index)) });
       pushMath(out, m[1] ?? m[2] ?? m[3], m[0]);
       last = m.index + m[0].length;
     }
-    if (last < text.length) out.push({ text: text.slice(last) });
+    if (last < text.length) out.push({ text: unwrapText(text.slice(last)) });
     return out;
   }
-  // No delimiters: only guess when there is a LaTeX command and Hebrew words to split on.
-  if (!/\\[a-zA-Z]/.test(text) || !/[֐-׿]/.test(text)) {
-    const words = text.replace(/\\[a-zA-Z]+/g, "").match(/[a-zA-Z]{3,}/g);
-    if (/\\[a-zA-Z]/.test(text) && !words) {
-      // A reason that is pure math, e.g. "\angle A = \angle B" (no English words around it).
-      const html = render(text);
-      if (html) return [{ math: true, html }];
-    }
-    return [{ text }];
-  }
-  for (const seg of text.split(/([֐-׿][֐-׿\s"'׳״.,:;!?()-]*)/)) {
+
+  // No $...$: the model often writes reasons as bare LaTeX, e.g. "\text{מעלה שנייה}",
+  // "(a+b)^2 = a^2+2ab+b^2", "x = \frac{49}{5} \text{ נפסל}". \text{} is just words;
+  // Hebrew runs stay text and the math between them is rendered.
+  const t = unwrapText(text);
+  if (englishWords(t) && !HEBREW.test(t)) return [{ text: t }]; // an English sentence
+  for (const seg of t.split(/([֐-׿][֐-׿\s"'׳״.,:;!?-]*)/)) {
     if (!seg) continue;
-    if (/[֐-׿]/.test(seg) || !/\\[a-zA-Z]|[\^_]/.test(seg)) out.push({ text: seg });
-    else {
-      const lead = seg.match(/^\s*/)[0], trail = seg.match(/\s*$/)[0];
-      if (lead) out.push({ text: lead });
-      pushMath(out, seg.trim(), seg.trim());
-      if (trail) out.push({ text: trail });
+    if (HEBREW.test(seg) || !/[a-zA-Z0-9]/.test(seg) || englishWords(seg) || !MATHY.test(seg)) {
+      out.push({ text: seg });
+      continue;
     }
+    const lead = seg.match(/^\s*/)[0], trail = seg.match(/\s*$/)[0];
+    if (lead) out.push({ text: lead });
+    pushMath(out, seg.trim(), seg.trim());
+    if (trail) out.push({ text: trail });
   }
   return out;
 }
+
+const HEBREW = /[֐-׿]/;
+// Signs that a run without words is math: a command, ^ _ = + < >, a digit, or an operator after a letter.
+const MATHY = /\\[a-zA-Z]|[\^_=+<>]|\d|[a-zA-Z]\s*[-*/]/;
+const englishWords = (s) => s.replace(/\\[a-zA-Z]+/g, "").match(/[a-zA-Z]{3,}/g);
+// "\text{...}" is plain words; a leading "/" is the writer's separator, already drawn by the app.
+const unwrapText = (s) => s.replace(/\\text\{([^{}]*)\}/g, "$1").replace(/^\s*\/\s*/, "");

@@ -43,7 +43,7 @@ Output for each step:
 - latex: KaTeX-compatible LaTeX for that one line, no surrounding $ or \\[ \\]. Do not use \\begin{align}; one line per step. You may use \\text, \\frac, \\sqrt, \\cdot, \\Rightarrow, matrices via \\begin{pmatrix}, cases via \\begin{cases}.
 - kind: "given" (problem statement / data), "step" (any written line of work, including the last one), or "side" (side calculation).
 - reason: the reason/justification the WRITER wrote for this step (reasons column of a proof table, or written beside the line), verbatim; empty string if the writer wrote none. Never invent a reason here.
-- In "reason" and "explanation", any math (symbols, variables, angles, equations, references like ∢A) must be wrapped in $...$ as KaTeX inline math, e.g. "לפי $\\angle A = \\angle B$ (1)" or "Divide both sides by $2$". Words stay plain text outside the $...$.
+- "reason" and "explanation" are plain TEXT, not LaTeX: never use \\text{} in them, and do not copy the writer's "/" separator. Any math in them (symbols, variables, angles, equations, formulas like (a+b)^2) must be wrapped in $...$ as KaTeX inline math, e.g. "מעלה בריבוע", "$(a+b)^2 = a^2+2ab+b^2$", "$-x-x-3$", "$x = \\frac{49}{5}$ נפסל", "לפי $\\angle A = \\angle B$ (1)", "Divide both sides by $2$".
 - explanation: one short sentence explaining what was done in this step (e.g. "Subtract 3 from both sides"). Write it in the same language as the text on the page; English if the page has no words.
 - warning: empty string, or a short note if the step is unreadable/uncertain or looks mathematically wrong.
 
