@@ -1,5 +1,6 @@
 import { useState } from "react";
 import Tex from "./Tex.jsx";
+import RichText, { splitMath } from "./RichText.jsx";
 
 const KIND_LABEL = { given: "Given", step: "Step", side: "Side calc" };
 
@@ -56,10 +57,14 @@ export default function StepRow({ step, index, number, total, onChange, onMove, 
               value={step.explanation}
               onChange={(e) => set({ explanation: e.target.value })}
             />
+            {/* Live preview whenever the explanation contains math */}
+            {splitMath(step.explanation).some((p) => p.math) && (
+              <RichText as="div" className="expl-preview" text={step.explanation} />
+            )}
             <div className="edit-row">
               {step.suggestion && step.suggestion !== step.explanation && (
                 <button className="btn small ghost" onClick={() => set({ explanation: step.suggestion })} dir="auto">
-                  ✨ Use suggestion: “{step.suggestion}”
+                  ✨ Use suggestion: “<RichText text={step.suggestion} />”
                 </button>
               )}
               <button

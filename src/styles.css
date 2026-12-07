@@ -237,3 +237,6 @@ textarea { resize: vertical; }
 .theme-dark .export-table td { border-bottom-color: rgba(144, 224, 239, .2); }
 .theme-dark .export-table .cell-reason { color: var(--blue-200); }
 .step-num.unnumbered { background: var(--blue-200); color: var(--navy-800); }
+.rich-math { unicode-bidi: isolate; display: inline-block; }
+.rich-math .katex { font-size: 1.05em; }
+.expl-preview { font-size: .92rem; padding: 6px 10px; border-radius: 8px; background: #f8fdff; border: 1px dashed var(--blue-300); color: var(--navy-800); }
