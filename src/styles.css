@@ -41,14 +41,15 @@ h2 { font-size: 1.05rem; color: var(--navy-800); letter-spacing: 0.02em; }
 .topbar p { margin: 2px 0 0; color: var(--muted); }
 
 /* ---------- layout ---------- */
-.layout { display: grid; gap: 18px; grid-template-columns: 1fr; }
+/* minmax(0, …) stops a long formula from widening the whole page on phones */
+.layout { display: grid; gap: 18px; grid-template-columns: minmax(0, 1fr); }
 @media (min-width: 980px) {
-  .layout { grid-template-columns: 380px 1fr; align-items: start; }
+  .layout { grid-template-columns: 380px minmax(0, 1fr); align-items: start; }
   .capture { position: sticky; top: 16px; grid-row: span 2; }
 }
 .card {
   background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
-  padding: 18px; box-shadow: var(--shadow); display: flex; flex-direction: column; gap: 12px;
+  padding: 18px; box-shadow: var(--shadow); display: flex; flex-direction: column; gap: 12px; min-width: 0;
 }
 .section-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
 
@@ -171,7 +172,7 @@ textarea { resize: vertical; }
 .preview-wrap { overflow-x: auto; padding: 14px; background: #eef8fb; border-radius: 12px; border: 1px solid var(--blue-200); }
 
 .export-card {
-  display: inline-block; min-width: 420px; max-width: 900px; padding: 28px 32px; border-radius: 18px;
+  display: inline-block; min-width: min(420px, 100%); max-width: 900px; padding: 28px 32px; border-radius: 18px;
   font-family: "Segoe UI", system-ui, sans-serif;
 }
 .export-card.theme-light { background: #ffffff; color: var(--navy-900); border: 1px solid var(--blue-200); }
