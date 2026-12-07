@@ -117,7 +117,7 @@ textarea { resize: vertical; }
 /* ---------- steps ---------- */
 .steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
 .step {
-  display: grid; grid-template-columns: 34px 1fr auto; gap: 10px; align-items: start;
+  display: grid; grid-template-columns: 1fr auto; gap: 10px; align-items: start;
   border: 1px solid var(--blue-200); border-left: 4px solid var(--blue-500); border-radius: 12px; padding: 10px;
   background: #fff;
 }
@@ -125,10 +125,11 @@ textarea { resize: vertical; }
 .step.kind-side { border-left-color: var(--blue-400); border-left-style: dashed; }
 .step.kind-answer { border-left-color: var(--navy-900); background: var(--blue-100); }
 .step-num {
-  width: 30px; height: 30px; border-radius: 50%; background: var(--navy-800); color: #fff; display: grid; place-items: center;
-  font-weight: 700; font-size: .85rem; margin-top: 4px;
+  flex: none; width: 30px; height: 30px; border-radius: 50%; background: var(--navy-800); color: #fff; display: grid; place-items: center;
+  font-weight: 700; font-size: .85rem;
 }
 .step-body { min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+.step-body > :not(.step-top) { margin-left: 38px; }
 .step-top { display: flex; align-items: center; gap: 8px; }
 .step-tex {
   flex: 1; min-width: 0; text-align: left; background: none; border: 1px solid transparent; border-radius: 8px; padding: 0 6px;
@@ -137,7 +138,7 @@ textarea { resize: vertical; }
 .step-tex:hover { border-color: var(--blue-200); background: #fafeff; }
 .step-tools { display: flex; flex-direction: column; gap: 2px; }
 @media (max-width: 560px) {
-  .step { grid-template-columns: 28px 1fr; }
+  .step { grid-template-columns: 1fr; }
   .step-tools { grid-column: 1 / -1; flex-direction: row; justify-content: flex-end; }
 }
 .badge { font-size: .7rem; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; padding: 3px 8px; border-radius: 999px; white-space: nowrap; }
@@ -183,14 +184,16 @@ textarea { resize: vertical; }
 .export-card.theme-dark { background: linear-gradient(160deg, var(--navy-900), var(--navy-800)); color: #fff; }
 .export-title { font-size: 1.25rem; font-weight: 700; margin-bottom: 14px; padding-bottom: 10px; border-bottom: 2px solid var(--blue-400); }
 .export-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
-.export-step { display: flex; gap: 14px; align-items: flex-start; }
+.export-step { display: flex; flex-direction: column; align-items: flex-start; }
+.export-line { display: flex; gap: 14px; align-items: center; max-width: 100%; }
+.export-line .tex { min-width: 0; }
+.export-step.numbered .export-expl { margin-left: 40px; }
 .export-num {
-  flex: none; width: 26px; height: 26px; margin-top: 10px; border-radius: 50%; display: grid; place-items: center;
+  flex: none; width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center;
   font-size: .8rem; font-weight: 700; background: var(--blue-700); color: #fff;
 }
 .theme-dark .export-num { background: var(--blue-500); color: var(--navy-900); }
-.export-content { min-width: 0; }
-.export-content .tex { font-size: 1.25rem; }
+.export-line .tex { font-size: 1.25rem; }
 .export-expl {
   font-size: .9rem; margin: -2px 0 6px; padding: 4px 10px; border-radius: 8px;
   background: var(--blue-100); color: var(--navy-800); display: inline-block;

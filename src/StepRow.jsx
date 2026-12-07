@@ -11,10 +11,9 @@ export default function StepRow({ step, index, total, onChange, onMove, onDelete
 
   return (
     <li className={`step kind-${step.kind}`}>
-      <div className="step-num">{index + 1}</div>
-
       <div className="step-body">
         <div className="step-top">
+          <div className="step-num">{index + 1}</div>
           <button className="step-tex" onClick={() => setEditing((e) => !e)} title="Click to edit LaTeX">
             <Tex latex={step.latex} />
           </button>

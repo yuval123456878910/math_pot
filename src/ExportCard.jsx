@@ -10,14 +10,14 @@ const ExportCard = forwardRef(function ExportCard({ title, steps, opts }, ref) {
       )}
       <ol className="export-steps">
         {steps.map((s, i) => (
-          <li key={s.id} className={`export-step kind-${s.kind}`}>
-            {opts.showNumbers && <span className="export-num">{i + 1}</span>}
-            <div className="export-content">
+          <li key={s.id} className={`export-step kind-${s.kind} ${opts.showNumbers ? "numbered" : ""}`}>
+            <div className="export-line">
+              {opts.showNumbers && <span className="export-num">{i + 1}</span>}
               <Tex latex={s.latex} />
-              {opts.showExplanations && s.explanation && (
-                <div className="export-expl" dir="auto">{s.explanation}</div>
-              )}
             </div>
+            {opts.showExplanations && s.explanation && (
+              <div className="export-expl" dir="auto">{s.explanation}</div>
+            )}
           </li>
         ))}
       </ol>
