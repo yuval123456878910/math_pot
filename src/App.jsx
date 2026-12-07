@@ -1,0 +1,359 @@
+import { useEffect, useRef, useState } from "react";
+import { toBlob } from "html-to-image";
+import Camera from "./Camera.jsx";
+import StepRow from "./StepRow.jsx";
+import ExportCard from "./ExportCard.jsx";
+import { prepareImage } from "./imageUtils.js";
+
+const STORAGE_KEY = "photo-math-latex:v1";
+const uid = () => Math.random().toString(36).slice(2, 10);
+
+const DEFAULT_OPTS = {
+  showNumbers: true,
+  showExplanations: true,
+  showTitle: true,
+  boxAnswer: true,
+  theme: "light",
+};
+
+function loadSaved() {
+  try {
+    return JSON.parse(localStorage.getItem(STORAGE_KEY)) ?? {};
+  } catch {
+    return {};
+  }
+}
+
+export default function App() {
+  const saved = useRef(loadSaved()).current;
+  const [photo, setPhoto] = useState(null); // { dataUrl, base64, mediaType }
+  const [hint, setHint] = useState("");
+  const [cameraOpen, setCameraOpen] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+  const [title, setTitle] = useState(saved.title ?? "");
+  const [notes, setNotes] = useState(saved.notes ?? "");
+  const [steps, setSteps] = useState(saved.steps ?? []);
+  const [opts, setOpts] = useState({ ...DEFAULT_OPTS, ...saved.opts });
+  const [toast, setToast] = useState("");
+  const [dragOver, setDragOver] = useState(false);
+  const fileRef = useRef(null);
+  const captureRef = useRef(null);
+  const exportRef = useRef(null);
+
+  useEffect(() => {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ title, notes, steps, opts }));
+  }, [title, notes, steps, opts]);
+
+  useEffect(() => {
+    if (!toast) return;
+    const t = setTimeout(() => setToast(""), 2600);
+    return () => clearTimeout(t);
+  }, [toast]);
+
+  // Paste an image from the clipboard anywhere on the page.
+  useEffect(() => {
+    const onPaste = (e) => {
+      const file = [...(e.clipboardData?.files ?? [])].find((f) => f.type.startsWith("image/"));
+      if (file) loadPhoto(file);
+    };
+    window.addEventListener("paste", onPaste);
+    return () => window.removeEventListener("paste", onPaste);
+  }, []);
+
+  async function loadPhoto(source) {
+    setError("");
+    try {
+      setPhoto(await prepareImage(source));
+    } catch {
+      setError("Could not read that image. Try a JPG or PNG.");
+    }
+  }
+
+  const openCamera = () => {
+    // Live camera needs https/localhost; otherwise fall back to the phone's native camera picker.
+    if (window.isSecureContext && navigator.mediaDevices?.getUserMedia) setCameraOpen(true);
+    else captureRef.current?.click();
+  };
+
+  async function recognize() {
+    if (!photo) return;
+    setLoading(true);
+    setError("");
+    try {
+      const res = await fetch("/api/recognize", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ image: photo.base64, mediaType: photo.mediaType, hint }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || `Server error ${res.status}`);
+      setTitle(data.title || "");
+      setNotes(data.notes || "");
+      setSteps(
+        (data.steps || []).map((s) => ({
+          id: uid(),
+          latex: s.latex,
+          kind: s.kind,
+          warning: s.warning,
+          suggestion: s.explanation,
+          explanation: "",
+        }))
+      );
+      if (!data.steps?.length) setError(data.notes || "No math found in this photo.");
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  const updateStep = (i, next) => setSteps((s) => s.map((x, j) => (j === i ? next : x)));
+  const moveStep = (i, d) =>
+    setSteps((s) => {
+      const a = [...s];
+      [a[i], a[i + d]] = [a[i + d], a[i]];
+      return a;
+    });
+  const deleteStep = (i) => setSteps((s) => s.filter((_, j) => j !== i));
+  const addStep = () =>
+    setSteps((s) => [...s, { id: uid(), latex: "", kind: "step", warning: "", suggestion: "", explanation: "" }]);
+  const fillSuggestions = () =>
+    setSteps((s) => s.map((x) => ({ ...x, explanation: x.explanation || x.suggestion || "" })));
+
+  // ---------- export ----------
+  const renderPng = () =>
+    toBlob(exportRef.current, {
+      pixelRatio: 3,
+      backgroundColor: opts.theme === "dark" ? "#03045e" : "#ffffff",
+      cacheBust: true,
+    });
+
+  async function copyImage() {
+    try {
+      // Pass a promise so Safari keeps the user-gesture permission.
+      await navigator.clipboard.write([new ClipboardItem({ "image/png": renderPng() })]);
+      setToast("Image copied — paste it into any chat");
+    } catch {
+      setToast("Clipboard not available here — downloading instead");
+      downloadImage();
+    }
+  }
+
+  async function shareImage() {
+    const blob = await renderPng();
+    const file = new File([blob], "solution.png", { type: "image/png" });
+    if (navigator.canShare?.({ files: [file] })) {
+      try {
+        await navigator.share({ files: [file], title: title || "Solution" });
+      } catch {
+        /* user cancelled */
+      }
+    } else {
+      setToast("Sharing not supported in this browser — downloading instead");
+      downloadImage(blob);
+    }
+  }
+
+  async function downloadImage(existing) {
+    const blob = existing instanceof Blob ? existing : await renderPng();
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `${(title || "solution").replace(/[^\w֐-׿-]+/g, "_")}.png`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  }
+
+  async function copyLatex() {
+    const body = steps
+      .map((s, i) => {
+        const line = `  \\item $\\displaystyle ${s.latex}$`;
+        return s.explanation ? `${line} \\\\ \\textit{${s.explanation}}` : line;
+      })
+      .join("\n");
+    await navigator.clipboard.writeText(`\\begin{enumerate}\n${body}\n\\end{enumerate}`);
+    setToast("LaTeX source copied");
+  }
+
+  const setOpt = (k, v) => setOpts((o) => ({ ...o, [k]: v }));
+  const hasExplanations = steps.some((s) => s.explanation);
+  const hasSuggestions = steps.some((s) => s.suggestion && !s.explanation);
+
+  return (
+    <div className="app">
+      <header className="topbar">
+        <div className="logo">∑</div>
+        <div>
+          <h1>Photo → LaTeX</h1>
+          <p>Snap a handwritten solution, get clean numbered LaTeX lines you can send as an image.</p>
+        </div>
+      </header>
+
+      <main className="layout">
+        {/* ---------------- capture ---------------- */}
+        <section className="card capture">
+          <h2>1 · Photo</h2>
+
+          <div
+            className={`dropzone ${dragOver ? "over" : ""} ${photo ? "has-photo" : ""}`}
+            onDragOver={(e) => {
+              e.preventDefault();
+              setDragOver(true);
+            }}
+            onDragLeave={() => setDragOver(false)}
+            onDrop={(e) => {
+              e.preventDefault();
+              setDragOver(false);
+              const f = e.dataTransfer.files?.[0];
+              if (f) loadPhoto(f);
+            }}
+          >
+            {photo ? (
+              <img src={photo.dataUrl} alt="Your handwritten solution" />
+            ) : (
+              <div className="dropzone-empty">
+                <div className="big-icon">📷</div>
+                <p>Take a photo, upload, drag &amp; drop, or paste an image</p>
+              </div>
+            )}
+          </div>
+
+          <div className="btn-row">
+            <button className="btn primary" onClick={openCamera}>📷 Take photo</button>
+            <button className="btn" onClick={() => fileRef.current?.click()}>⬆ Upload</button>
+            {photo && (
+              <button className="btn ghost" onClick={() => setPhoto(null)}>Clear</button>
+            )}
+          </div>
+          <input
+            ref={fileRef}
+            type="file"
+            accept="image/*"
+            hidden
+            onChange={(e) => e.target.files?.[0] && loadPhoto(e.target.files[0])}
+          />
+          <input
+            ref={captureRef}
+            type="file"
+            accept="image/*"
+            capture="environment"
+            hidden
+            onChange={(e) => e.target.files?.[0] && loadPhoto(e.target.files[0])}
+          />
+
+          <label className="field-label">Optional hint (topic, reading order, unclear symbols)</label>
+          <input
+            className="text-input"
+            dir="auto"
+            placeholder="e.g. quadratic equation, two columns, right column first"
+            value={hint}
+            onChange={(e) => setHint(e.target.value)}
+          />
+
+          <button className="btn primary wide" disabled={!photo || loading} onClick={recognize}>
+            {loading ? <span className="spinner" /> : "✨"} {loading ? "Reading handwriting…" : "Convert to LaTeX"}
+          </button>
+          {loading && <p className="muted small">Hard-to-read pages can take up to a minute.</p>}
+          {error && <div className="error">{error}</div>}
+        </section>
+
+        {/* ---------------- edit ---------------- */}
+        <section className="card editor">
+          <div className="section-head">
+            <h2>2 · Lines</h2>
+            {hasSuggestions && (
+              <button className="btn small ghost" onClick={fillSuggestions}>✨ Add all suggested explanations</button>
+            )}
+          </div>
+
+          {steps.length === 0 ? (
+            <p className="muted empty">Your itemized solution will appear here.</p>
+          ) : (
+            <>
+              <input
+                className="text-input title-input"
+                dir="auto"
+                placeholder="Title (optional)"
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+              />
+              {notes && <div className="notes">ℹ {notes}</div>}
+              <ol className="steps">
+                {steps.map((s, i) => (
+                  <StepRow
+                    key={s.id}
+                    step={s}
+                    index={i}
+                    total={steps.length}
+                    onChange={(n) => updateStep(i, n)}
+                    onMove={(d) => moveStep(i, d)}
+                    onDelete={() => deleteStep(i)}
+                  />
+                ))}
+              </ol>
+            </>
+          )}
+          <button className="btn ghost wide" onClick={addStep}>+ Add line</button>
+        </section>
+
+        {/* ---------------- export ---------------- */}
+        {steps.length > 0 && (
+          <section className="card exporter">
+            <h2>3 · Send as image</h2>
+
+            <div className="options">
+              <Toggle label="Line numbers" checked={opts.showNumbers} onChange={(v) => setOpt("showNumbers", v)} />
+              <Toggle
+                label="Explanations"
+                checked={opts.showExplanations}
+                onChange={(v) => setOpt("showExplanations", v)}
+                disabled={!hasExplanations}
+              />
+              <Toggle label="Title" checked={opts.showTitle} onChange={(v) => setOpt("showTitle", v)} />
+              <Toggle label="Box the answer" checked={opts.boxAnswer} onChange={(v) => setOpt("boxAnswer", v)} />
+              <div className="seg">
+                {["light", "soft", "dark"].map((t) => (
+                  <button key={t} className={opts.theme === t ? "on" : ""} onClick={() => setOpt("theme", t)}>
+                    {t}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="preview-wrap">
+              <ExportCard ref={exportRef} title={title} steps={steps} opts={opts} />
+            </div>
+
+            <div className="btn-row">
+              <button className="btn primary" onClick={copyImage}>⧉ Copy image</button>
+              <button className="btn" onClick={shareImage}>↗ Share</button>
+              <button className="btn" onClick={() => downloadImage()}>⬇ PNG</button>
+              <button className="btn ghost" onClick={copyLatex}>{"{ }"} Copy LaTeX</button>
+            </div>
+          </section>
+        )}
+      </main>
+
+      {cameraOpen && (
+        <Camera
+          onClose={() => setCameraOpen(false)}
+          onCapture={(canvas) => {
+            setCameraOpen(false);
+            loadPhoto(canvas);
+          }}
+        />
+      )}
+      {toast && <div className="toast">{toast}</div>}
+    </div>
+  );
+}
+
+function Toggle({ label, checked, onChange, disabled }) {
+  return (
+    <label className={`toggle ${disabled ? "disabled" : ""}`}>
+      <input type="checkbox" checked={checked && !disabled} disabled={disabled} onChange={(e) => onChange(e.target.checked)} />
+      <span className="track"><span className="thumb" /></span>
+      {label}
+    </label>
+  );
+}

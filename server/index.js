@@ -1,0 +1,181 @@
+import express from "express";
+import Anthropic from "@anthropic-ai/sdk";
+import { GoogleGenAI } from "@google/genai";
+import path from "node:path";
+import fs from "node:fs";
+import { fileURLToPath } from "node:url";
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+// Dev passes the port as an argument (see package.json); hosts like Render set PORT.
+const PORT = process.argv[2] || process.env.PORT || 8787;
+
+// Provider: Gemini (free tier) if GEMINI_API_KEY is set, otherwise Claude
+// (ANTHROPIC_API_KEY in .env or an `ant auth login` profile).
+const GEMINI_MODEL = process.env.GEMINI_MODEL || "gemini-3.8-flash";
+const gemini = process.env.GEMINI_API_KEY ? new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY }) : null;
+// Free models tried in order when one is busy (503), rate-limited (429) or unavailable (404).
+const GEMINI_MODELS = [...new Set([GEMINI_MODEL, "gemini-3.6-flash", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite"])];
+const client = new Anthropic();
+
+const SYSTEM_PROMPT = `You transcribe photos of HANDWRITTEN math solutions into clean LaTeX, one solution step per line.
+
+Reading the page:
+- Handwriting varies a lot: neat or messy, print or cursive, left- or right-handed slant, different ways of writing 1/7, x/×, z/2, 5/S, 0/O, minus vs dash, decimal comma vs point. Use mathematical context to resolve ambiguous glyphs.
+- Layouts vary: a single vertical chain, several columns, steps that continue on the next line or wrap around, arrows (→, ⇒, ⇔) linking steps, numbered/lettered parts (a, b, c), boxed or underlined answers, side calculations in margins, and aligned "=" chains where a line starts with "=" and continues the previous expression.
+- Reconstruct the LOGICAL order of the solution (follow arrows, columns top-to-bottom then left-to-right, and continuation marks), not just raw pixel order.
+- A line that begins with "=" (or ⇒, ⇔) continues the previous expression: keep it as its own step and start its latex with that relation (e.g. "= 2x + 4").
+- Ignore crossed-out / scribbled-out work. Put margin side-calculations as their own step with kind "side".
+- Text written in words (any language, e.g. Hebrew or English) goes inside \\text{...} or into the explanation, keeping the original language.
+- Transcribe what is WRITTEN. Do not fix the student's mistakes in the latex; if a step looks mathematically wrong, say so in "warning".
+
+Output for each step:
+- latex: KaTeX-compatible LaTeX for that one line, no surrounding $ or \\[ \\]. Do not use \\begin{align}; one line per step. You may use \\text, \\frac, \\sqrt, \\cdot, \\Rightarrow, \\boxed, matrices via \\begin{pmatrix}, cases via \\begin{cases}.
+- kind: "given" (problem statement / data), "step", "side" (side calculation), or "answer" (final result).
+- explanation: one short sentence explaining what was done in this step (e.g. "Subtract 3 from both sides"). Write it in the same language as the text on the page; English if the page has no words.
+- warning: empty string, or a short note if the step is unreadable/uncertain or looks mathematically wrong.
+
+If the image contains no math, return an empty steps array and explain in "notes".`;
+
+const SCHEMA = {
+  type: "object",
+  additionalProperties: false,
+  required: ["title", "steps", "notes"],
+  properties: {
+    title: { type: "string", description: "Short title for the problem, e.g. 'Solve for x'" },
+    notes: { type: "string", description: "Anything the reader should know about the transcription; empty if none" },
+    steps: {
+      type: "array",
+      items: {
+        type: "object",
+        additionalProperties: false,
+        required: ["latex", "kind", "explanation", "warning"],
+        properties: {
+          latex: { type: "string" },
+          kind: { type: "string", enum: ["given", "step", "side", "answer"] },
+          explanation: { type: "string" },
+          warning: { type: "string" },
+        },
+      },
+    },
+  },
+};
+
+const app = express();
+app.use(express.json({ limit: "25mb" }));
+
+app.post("/api/recognize", async (req, res) => {
+  const { image, mediaType, hint } = req.body ?? {};
+  if (!image || !mediaType) {
+    return res.status(400).json({ error: "Missing image or mediaType" });
+  }
+
+  const userText =
+    "Transcribe this handwritten solution into itemized LaTeX steps." +
+    (hint ? `\nExtra context from the user: ${hint}` : "");
+
+  // Free option: Google Gemini (used whenever GEMINI_API_KEY is set).
+  if (gemini) {
+    try {
+      let response;
+      for (const [i, model] of GEMINI_MODELS.entries()) {
+        try {
+          response = await gemini.models.generateContent({
+            model,
+            contents: [{ inlineData: { mimeType: mediaType, data: image } }, { text: userText }],
+            config: {
+              systemInstruction: SYSTEM_PROMPT,
+              responseMimeType: "application/json",
+              responseJsonSchema: SCHEMA,
+            },
+          });
+          break;
+        } catch (err) {
+          const retryable = [404, 429, 500, 503].includes(err.status);
+          if (!retryable || i === GEMINI_MODELS.length - 1) throw err;
+          console.warn(`${model} failed (${err.status}), trying ${GEMINI_MODELS[i + 1]}`);
+        }
+      }
+      if (!response.text) {
+        return res.status(422).json({ error: "Gemini returned no result for this image. Try a clearer photo." });
+      }
+      return res.json(JSON.parse(response.text));
+    } catch (error) {
+      console.error(error);
+      const status = error.status ?? 500;
+      const msg =
+        status === 429
+          ? "Free-tier limit reached — wait a minute and try again."
+          : status === 503
+            ? "Google's free models are busy right now — try again in a minute."
+          : status === 400 || status === 401 || status === 403
+            ? `Gemini rejected the request (check GEMINI_API_KEY / GEMINI_MODEL): ${error.message}`
+            : `Gemini error: ${error.message}`;
+      return res.status(status >= 400 && status < 600 ? status : 500).json({ error: msg });
+    }
+  }
+
+  try {
+    const stream = client.beta.messages.stream({
+      model: "claude-opus-5-5",
+      max_tokens: 32000,
+      betas: ["server-side-fallback-2026-07-01"],
+      fallbacks: "default",
+      output_config: {
+        effort: "high",
+        format: { type: "json_schema", schema: SCHEMA },
+      },
+      system: SYSTEM_PROMPT,
+      messages: [
+        {
+          role: "user",
+          content: [
+            { type: "image", source: { type: "base64", media_type: mediaType, data: image } },
+            { type: "text", text: userText },
+          ],
+        },
+      ],
+    });
+    const message = await stream.finalMessage();
+
+    if (message.stop_reason === "refusal") {
+      return res.status(422).json({ error: "The model declined to process this image." });
+    }
+    if (message.stop_reason === "max_tokens") {
+      return res.status(422).json({ error: "The solution was too long to transcribe in one go. Try cropping it into parts." });
+    }
+
+    const text = message.content
+      .filter((b) => b.type === "text")
+      .map((b) => b.text)
+      .join("");
+    res.json(JSON.parse(text));
+  } catch (error) {
+    console.error(error);
+    if (error instanceof Anthropic.CredentialsError || error instanceof Anthropic.AuthenticationError) {
+      return res.status(500).json({
+        error: "No API key set. For the free option, put GEMINI_API_KEY=... in .env (get one at aistudio.google.com) and restart.",
+      });
+    }
+    if (error instanceof Anthropic.RateLimitError) {
+      return res.status(429).json({ error: "Rate limited — wait a moment and try again." });
+    }
+    if (error instanceof Anthropic.BadRequestError) {
+      return res.status(400).json({ error: `Request rejected: ${error.message}` });
+    }
+    if (error instanceof Anthropic.APIError) {
+      return res.status(502).json({ error: `Claude API error ${error.status}: ${error.message}` });
+    }
+    res.status(500).json({ error: error.message || "Unknown server error" });
+  }
+});
+
+// In production, serve the built React app.
+const dist = path.join(here, "..", "dist");
+if (fs.existsSync(dist)) {
+  app.use(express.static(dist));
+  app.get("/{*splat}", (_req, res) => res.sendFile(path.join(dist, "index.html")));
+}
+
+app.listen(PORT, () =>
+  console.log(`API listening on http://localhost:${PORT} using ${gemini ? `Gemini (${GEMINI_MODEL})` : "Claude"}`)
+);
