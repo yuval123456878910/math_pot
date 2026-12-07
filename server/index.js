@@ -86,13 +86,16 @@ app.post("/api/recognize", async (req, res) => {
               systemInstruction: SYSTEM_PROMPT,
               responseMimeType: "application/json",
               responseJsonSchema: SCHEMA,
+              thinkingConfig: { thinkingLevel: "LOW" }, // transcription needs little reasoning; much faster
+              // The SDK otherwise retries a busy model 5x with long back-off; move to the next model instead.
+              httpOptions: { timeout: 60_000, retryOptions: { attempts: 2, initialDelay: 1, maxDelay: 3 } },
             },
           });
           break;
         } catch (err) {
-          const retryable = [404, 429, 500, 503].includes(err.status);
+          const retryable = err.status === undefined || [404, 429, 500, 503, 504].includes(err.status);
           if (!retryable || i === GEMINI_MODELS.length - 1) throw err;
-          console.warn(`${model} failed (${err.status}), trying ${GEMINI_MODELS[i + 1]}`);
+          console.warn(`${model} failed (${err.status ?? err.name}), trying ${GEMINI_MODELS[i + 1]}`);
         }
       }
       if (!response.text) {
