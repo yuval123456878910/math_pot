@@ -9,3 +9,9 @@ createRoot(document.getElementById("root")).render(
     <App />
   </StrictMode>
 );
+
+
+// Makes the app installable ("Install app" / "Add to Home screen").
+if ("serviceWorker" in navigator && import.meta.env.PROD) {
+  window.addEventListener("load", () => navigator.serviceWorker.register("/sw.js"));
+}
