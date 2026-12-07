@@ -14,8 +14,14 @@ const ExportCard = forwardRef(function ExportCard({ title, steps, opts }, ref) {
             <div className="export-line">
               {opts.showNumbers && <span className="export-num">{i + 1}</span>}
               <Tex latex={s.latex} />
+              {opts.showExplanations && s.explanation && opts.explStyle === "inline" && (
+                <span className="export-expl-inline" dir="auto">
+                  <span className="export-sep">/</span>
+                  {s.explanation}
+                </span>
+              )}
             </div>
-            {opts.showExplanations && s.explanation && (
+            {opts.showExplanations && s.explanation && opts.explStyle !== "inline" && (
               <div className="export-expl" dir="auto">{s.explanation}</div>
             )}
           </li>

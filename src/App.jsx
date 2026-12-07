@@ -12,6 +12,7 @@ const DEFAULT_OPTS = {
   showNumbers: true,
   showExplanations: true,
   showTitle: true,
+  explStyle: "inline", // "inline" = line / explanation, "box" = box under the line
   theme: "light",
 };
 
@@ -168,7 +169,10 @@ export default function App() {
     const body = steps
       .map((s, i) => {
         const line = `  \\item $\\displaystyle ${s.latex}$`;
-        return s.explanation ? `${line} \\\\ \\textit{${s.explanation}}` : line;
+        if (!s.explanation) return line;
+        return opts.explStyle === "inline"
+          ? `${line} \\quad / \\quad \\textit{${s.explanation}}`
+          : `${line} \\\\ \\textit{${s.explanation}}`;
       })
       .join("\n");
     await navigator.clipboard.writeText(`\\begin{enumerate}\n${body}\n\\end{enumerate}`);
@@ -182,7 +186,7 @@ export default function App() {
   return (
     <div className="app">
       <header className="topbar">
-        <div className="logo">∑</div>
+        <img className="logo" src="/icon-192.png" alt="" />
         <div>
           <h1>Photo → LaTeX</h1>
           <p>Snap a handwritten solution, get clean numbered LaTeX lines you can send as an image.</p>
@@ -309,6 +313,15 @@ export default function App() {
                 onChange={(v) => setOpt("showExplanations", v)}
                 disabled={!hasExplanations}
               />
+              {opts.showExplanations && hasExplanations && (
+                <div className="seg" title="Where explanations go">
+                  {[["inline", "line / explanation"], ["box", "box below"]].map(([k, label]) => (
+                    <button key={k} className={opts.explStyle === k ? "on" : ""} onClick={() => setOpt("explStyle", k)}>
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              )}
               <Toggle label="Title" checked={opts.showTitle} onChange={(v) => setOpt("showTitle", v)} />
               <div className="seg">
                 {["light", "soft", "dark"].map((t) => (
