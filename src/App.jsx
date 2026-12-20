@@ -5,6 +5,8 @@ import StepRow from "./StepRow.jsx";
 import ExportCard from "./ExportCard.jsx";
 import { prepareImage, rotateImage } from "./imageUtils.js";
 import { lineNumbers } from "./numbering.js";
+import Settings, { loadSettings, authHeaders } from "./Settings.jsx";
+import Saves, { makeThumb } from "./Saves.jsx";
 
 const STORAGE_KEY = "photo-math-latex:v1";
 const uid = () => Math.random().toString(36).slice(2, 10);
@@ -39,13 +41,17 @@ export default function App() {
   const [opts, setOpts] = useState({ ...DEFAULT_OPTS, ...saved.opts });
   const [toast, setToast] = useState("");
   const [dragOver, setDragOver] = useState(false);
+  const [settings, setSettings] = useState(loadSettings);
+  const [panel, setPanel] = useState(""); // "", "settings" or "saves"
+  const [saveId, setSaveId] = useState(saved.saveId ?? null);
+  const [saving, setSaving] = useState(false);
   const fileRef = useRef(null);
   const captureRef = useRef(null);
   const exportRef = useRef(null);
 
   useEffect(() => {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify({ title, notes, steps, opts }));
-  }, [title, notes, steps, opts]);
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ title, notes, steps, opts, saveId }));
+  }, [title, notes, steps, opts, saveId]);
 
   useEffect(() => {
     if (!toast) return;
@@ -86,8 +92,14 @@ export default function App() {
       const read = async (p) => {
         const res = await fetch("/api/recognize", {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ image: p.base64, mediaType: p.mediaType, hint }),
+          headers: { "Content-Type": "application/json", ...authHeaders(settings) },
+          body: JSON.stringify({
+            image: p.base64,
+            mediaType: p.mediaType,
+            hint,
+            provider: settings.provider,
+            userKey: settings.userKey,
+          }),
         });
         const data = await res.json().catch(() => ({}));
         if (!res.ok) throw new Error(data.error || `Server error ${res.status}`);
@@ -103,6 +115,7 @@ export default function App() {
         data = await read(current);
       }
       setTitle("");
+      setSaveId(null); // a new reading is a new save
       setNotes(data.notes || "");
       const next = (data.steps || []).map((s) => ({
         id: uid(),
@@ -205,6 +218,52 @@ export default function App() {
     setToast("LaTeX source copied");
   }
 
+  async function saveToAccount() {
+    setSaving(true);
+    try {
+      const res = await fetch("/api/saves", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...authHeaders(settings) },
+        body: JSON.stringify({
+          id: saveId,
+          title,
+          data: { title, notes, steps, opts },
+          photo: photo ? await makeThumb(photo.dataUrl) : null,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || `Server error ${res.status}`);
+      setSaveId(data.id);
+      setToast("Saved — open it from 📁 Saved on any device");
+    } catch (e) {
+      setToast(e.message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  function openSave(item) {
+    const d = item.data ?? {};
+    setTitle(d.title ?? item.title ?? "");
+    setNotes(d.notes ?? "");
+    setSteps((d.steps ?? []).map((s) => ({ ...s, id: s.id || uid() })));
+    if (d.opts) setOpts({ ...DEFAULT_OPTS, ...d.opts });
+    setPhoto(item.photo ? { dataUrl: item.photo, base64: item.photo.split(",")[1], mediaType: "image/jpeg" } : null);
+    setSaveId(item.id);
+    setError("");
+    setPanel("");
+    setToast("Opened");
+  }
+
+  function newSolution() {
+    setTitle("");
+    setNotes("");
+    setSteps([]);
+    setPhoto(null);
+    setSaveId(null);
+    setError("");
+  }
+
   const setOpt = (k, v) => setOpts((o) => ({ ...o, [k]: v }));
   const numbers = lineNumbers(steps, opts);
   const hasExplanations = steps.some((s) => s.explanation);
@@ -218,7 +277,21 @@ export default function App() {
           <h1>Photo → LaTeX</h1>
           <p>Snap a handwritten solution, get clean numbered LaTeX lines you can send as an image.</p>
         </div>
+        <div className="top-actions">
+          <button className="btn small" onClick={newSolution}>＋ New</button>
+          <button className={`btn small ${panel === "saves" ? "primary" : ""}`} onClick={() => setPanel(panel === "saves" ? "" : "saves")}>
+            📁 Saved
+          </button>
+          <button className={`btn small ${panel === "settings" ? "primary" : ""}`} onClick={() => setPanel(panel === "settings" ? "" : "settings")}>
+            ⚙ Settings
+          </button>
+        </div>
       </header>
+
+      {panel === "settings" && <Settings settings={settings} onChange={setSettings} onClose={() => setPanel("")} />}
+      {panel === "saves" && (
+        <Saves settings={settings} currentId={saveId} onOpen={openSave} onClose={() => setPanel("")} onOpenSettings={() => setPanel("settings")} />
+      )}
 
       <main className="layout">
         {/* ---------------- capture ---------------- */}
@@ -374,6 +447,9 @@ export default function App() {
               <button className="btn" onClick={shareImage}>↗ Share</button>
               <button className="btn" onClick={() => downloadImage()}>⬇ PNG</button>
               <button className="btn ghost" onClick={copyLatex}>{"{ }"} Copy LaTeX</button>
+              <button className="btn" disabled={saving} onClick={saveToAccount}>
+                {saving ? <span className="spinner" /> : "💾"} {saveId ? "Update save" : "Save"}
+              </button>
             </div>
           </section>
         )}

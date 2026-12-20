@@ -4,6 +4,8 @@ import { GoogleGenAI } from "@google/genai";
 import path from "node:path";
 import fs from "node:fs";
 import { fileURLToPath } from "node:url";
+import crypto from "node:crypto";
+import pg from "pg";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 // Dev passes the port as an argument (see package.json); hosts like Render set PORT.
@@ -30,14 +32,14 @@ function extractJson(text) {
   return a >= 0 && b > a ? t.slice(a, b + 1) : t;
 }
 
-async function recognizeWithOpenRouter({ image, mediaType, userText }) {
+async function recognizeWithOpenRouter({ image, mediaType, userText, key = OPENROUTER_KEY }) {
   let lastErr;
   for (const model of OPENROUTER_MODELS) {
     try {
       const r = await fetch("https://openrouter.ai/api/v1/chat/completions", {
         method: "POST",
         headers: {
-          Authorization: `Bearer ${OPENROUTER_KEY}`,
+          Authorization: `Bearer ${key}`,
           "Content-Type": "application/json",
           "X-Title": "Photo to LaTeX",
         },
@@ -176,77 +178,121 @@ function parseModelJson(text) {
 const app = express();
 app.use(express.json({ limit: "25mb" }));
 
+// ---------- access control ----------
+// APP_PASSWORD (Render env var): without it, anyone with the link can use the server's AI keys.
+// With it, a visitor must enter the password, or bring their own OpenRouter / Gemini key.
+const APP_PASSWORD = process.env.APP_PASSWORD || "";
+function passwordOk(req) {
+  if (!APP_PASSWORD) return true;
+  const given = Buffer.from(String(req.get("x-app-password") ?? ""));
+  const want = Buffer.from(APP_PASSWORD);
+  return given.length === want.length && crypto.timingSafeEqual(given, want);
+}
+
+async function recognizeWithGemini(gem, { image, mediaType, userText }) {
+  let response;
+  for (const [i, model] of GEMINI_MODELS.entries()) {
+    try {
+      response = await gem.models.generateContent({
+        model,
+        contents: [{ inlineData: { mimeType: mediaType, data: image } }, { text: userText }],
+        config: {
+          systemInstruction: SYSTEM_PROMPT,
+          responseMimeType: "application/json",
+          responseJsonSchema: SCHEMA,
+          thinkingConfig: { thinkingLevel: "LOW" }, // transcription needs little reasoning; much faster
+          // The SDK otherwise retries a busy model 5x with long back-off; move to the next model instead.
+          httpOptions: { timeout: 60_000, retryOptions: { attempts: 2, initialDelay: 1, maxDelay: 3 } },
+        },
+      });
+      break;
+    } catch (err) {
+      const retryable = err.status === undefined || [404, 429, 500, 503, 504].includes(err.status);
+      if (!retryable || i === GEMINI_MODELS.length - 1) throw err;
+      console.warn(`${model} failed (${err.status ?? err.name}), trying ${GEMINI_MODELS[i + 1]}`);
+    }
+  }
+  if (!response.text) throw Object.assign(new Error("Gemini returned no result for this image. Try a clearer photo."), { status: 422 });
+  return parseModelJson(response.text);
+}
+
+function providerError(provider, error) {
+  const status = error.status ?? 500;
+  const name = provider === "openrouter" ? "OpenRouter" : "Gemini";
+  const msg =
+    status === 429
+      ? `${name} free limit reached — wait a minute and try again.`
+      : status === 503
+        ? `${name}'s free models are busy right now — try again in a minute.`
+        : status === 400 || status === 401 || status === 403
+          ? `${name} rejected the request (check the API key): ${error.message}`
+          : `${name} error: ${error.message}`;
+  return { status: status >= 400 && status < 600 ? status : 500, msg };
+}
+
+app.get("/api/config", (_req, res) =>
+  res.json({
+    passwordRequired: Boolean(APP_PASSWORD),
+    providers: { openrouter: Boolean(OPENROUTER_KEY), gemini: Boolean(gemini) },
+    storage: Boolean(db),
+  })
+);
+
+app.post("/api/check-password", (req, res) => res.json({ ok: passwordOk(req) }));
+
 app.post("/api/recognize", async (req, res) => {
   const { image, mediaType, hint } = req.body ?? {};
   if (!image || !mediaType) {
     return res.status(400).json({ error: "Missing image or mediaType" });
   }
+  let provider = ["openrouter", "gemini"].includes(req.body.provider) ? req.body.provider : "auto";
+  const userKey = String(req.body.userKey ?? "").trim();
 
   const userText =
     "Transcribe this handwritten solution into itemized LaTeX steps." +
     (hint ? `\nExtra context from the user: ${hint}` : "");
+  const job = { image, mediaType, userText };
 
-  // Free option: OpenRouter (used first whenever OPENROUTER_API_KEY is set).
-  if (OPENROUTER_KEY) {
+  // A visitor's own key: always allowed, and never touches the server's keys.
+  if (userKey) {
+    if (provider === "auto") provider = userKey.startsWith("AIza") ? "gemini" : "openrouter";
     try {
-      return res.json(await recognizeWithOpenRouter({ image, mediaType, userText }));
+      const result =
+        provider === "gemini"
+          ? await recognizeWithGemini(new GoogleGenAI({ apiKey: userKey }), job)
+          : await recognizeWithOpenRouter({ ...job, key: userKey });
+      return res.json(result);
     } catch (error) {
       console.error(error);
-      if (!gemini) {
-        const status = error.status ?? 500;
-        const msg =
-          status === 429
-            ? "OpenRouter free limit reached — wait a minute and try again."
-            : status === 401 || status === 403
-              ? "OpenRouter rejected the key (check OPENROUTER_API_KEY)."
-              : `OpenRouter error: ${error.message}`;
-        return res.status(status >= 400 && status < 600 ? status : 500).json({ error: msg });
-      }
-      console.warn("OpenRouter failed, falling back to Gemini");
+      const { status, msg } = providerError(provider, error);
+      return res.status(status).json({ error: msg });
     }
   }
 
-  // Free option: Google Gemini (used whenever GEMINI_API_KEY is set).
-  if (gemini) {
+  if (!passwordOk(req)) {
+    return res.status(401).json({ error: "Enter the app password in ⚙ Settings, or add your own API key there." });
+  }
+
+  // Server keys. "auto" = OpenRouter, then Gemini, then Claude.
+  const order =
+    provider === "openrouter" ? ["openrouter"] : provider === "gemini" ? ["gemini"] : ["openrouter", "gemini", "claude"];
+  const available = order.filter((p) => (p === "openrouter" ? OPENROUTER_KEY : p === "gemini" ? gemini : true));
+  if (!available.length) {
+    return res.status(400).json({ error: `No ${provider === "gemini" ? "Gemini" : "OpenRouter"} key is set on the server. Pick another AI in ⚙ Settings.` });
+  }
+
+  for (const [i, p] of available.entries()) {
+    if (p === "claude") break;
     try {
-      let response;
-      for (const [i, model] of GEMINI_MODELS.entries()) {
-        try {
-          response = await gemini.models.generateContent({
-            model,
-            contents: [{ inlineData: { mimeType: mediaType, data: image } }, { text: userText }],
-            config: {
-              systemInstruction: SYSTEM_PROMPT,
-              responseMimeType: "application/json",
-              responseJsonSchema: SCHEMA,
-              thinkingConfig: { thinkingLevel: "LOW" }, // transcription needs little reasoning; much faster
-              // The SDK otherwise retries a busy model 5x with long back-off; move to the next model instead.
-              httpOptions: { timeout: 60_000, retryOptions: { attempts: 2, initialDelay: 1, maxDelay: 3 } },
-            },
-          });
-          break;
-        } catch (err) {
-          const retryable = err.status === undefined || [404, 429, 500, 503, 504].includes(err.status);
-          if (!retryable || i === GEMINI_MODELS.length - 1) throw err;
-          console.warn(`${model} failed (${err.status ?? err.name}), trying ${GEMINI_MODELS[i + 1]}`);
-        }
-      }
-      if (!response.text) {
-        return res.status(422).json({ error: "Gemini returned no result for this image. Try a clearer photo." });
-      }
-      return res.json(parseModelJson(response.text));
+      return res.json(p === "openrouter" ? await recognizeWithOpenRouter(job) : await recognizeWithGemini(gemini, job));
     } catch (error) {
       console.error(error);
-      const status = error.status ?? 500;
-      const msg =
-        status === 429
-          ? "Free-tier limit reached — wait a minute and try again."
-          : status === 503
-            ? "Google's free models are busy right now — try again in a minute."
-          : status === 400 || status === 401 || status === 403
-            ? `Gemini rejected the request (check GEMINI_API_KEY / GEMINI_MODEL): ${error.message}`
-            : `Gemini error: ${error.message}`;
-      return res.status(status >= 400 && status < 600 ? status : 500).json({ error: msg });
+      const next = available[i + 1];
+      if (!next || next === "claude") {
+        const { status, msg } = providerError(p, error);
+        return res.status(status).json({ error: msg });
+      }
+      console.warn(`${p} failed, falling back to ${next}`);
     }
   }
 
@@ -302,6 +348,98 @@ app.post("/api/recognize", async (req, res) => {
       return res.status(502).json({ error: `Claude API error ${error.status}: ${error.message}` });
     }
     res.status(500).json({ error: error.message || "Unknown server error" });
+  }
+});
+
+// ---------- saved solutions (Postgres, so they survive restarts and work from any device) ----------
+const db = process.env.DATABASE_URL
+  ? new pg.Pool({
+      connectionString: process.env.DATABASE_URL,
+      ssl: /localhost|127\.0\.0\.1/.test(process.env.DATABASE_URL) ? false : { rejectUnauthorized: false },
+      max: 3,
+    })
+  : null;
+if (db) {
+  db.query(`CREATE TABLE IF NOT EXISTS saves (
+    id TEXT PRIMARY KEY,
+    title TEXT NOT NULL DEFAULT '',
+    data JSONB NOT NULL,
+    photo TEXT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+  )`).catch((e) => console.error("Could not create saves table:", e.message));
+}
+
+function guardSaves(req, res) {
+  if (!db) {
+    res.status(503).json({ error: "Saving isn't set up yet: the server has no DATABASE_URL." });
+    return false;
+  }
+  if (!APP_PASSWORD) {
+    res.status(403).json({ error: "Saving needs APP_PASSWORD to be set on the server, so only you can see your saves." });
+    return false;
+  }
+  if (!passwordOk(req)) {
+    res.status(401).json({ error: "Enter the app password in ⚙ Settings to use saved solutions." });
+    return false;
+  }
+  return true;
+}
+
+app.get("/api/saves", async (req, res) => {
+  if (!guardSaves(req, res)) return;
+  try {
+    const { rows } = await db.query(
+      "SELECT id, title, (data->'steps'->0->>'latex') AS first_line, created_at, updated_at FROM saves ORDER BY updated_at DESC LIMIT 200"
+    );
+    res.json(rows);
+  } catch (e) {
+    console.error(e);
+    res.status(500).json({ error: `Database error: ${e.message}` });
+  }
+});
+
+app.get("/api/saves/:id", async (req, res) => {
+  if (!guardSaves(req, res)) return;
+  try {
+    const { rows } = await db.query("SELECT * FROM saves WHERE id = $1", [req.params.id]);
+    if (!rows.length) return res.status(404).json({ error: "Not found" });
+    res.json(rows[0]);
+  } catch (e) {
+    console.error(e);
+    res.status(500).json({ error: `Database error: ${e.message}` });
+  }
+});
+
+app.post("/api/saves", async (req, res) => {
+  if (!guardSaves(req, res)) return;
+  const { id, title = "", data, photo = null } = req.body ?? {};
+  if (!data || !Array.isArray(data.steps)) return res.status(400).json({ error: "Nothing to save" });
+  if (photo && (typeof photo !== "string" || !photo.startsWith("data:image/") || photo.length > 3_000_000)) {
+    return res.status(400).json({ error: "Photo is too large or not an image" });
+  }
+  const saveId = typeof id === "string" && /^[a-z0-9]{6,20}$/.test(id) ? id : crypto.randomBytes(6).toString("hex");
+  try {
+    await db.query(
+      `INSERT INTO saves (id, title, data, photo) VALUES ($1, $2, $3, $4)
+       ON CONFLICT (id) DO UPDATE SET title = $2, data = $3, photo = COALESCE($4, saves.photo), updated_at = now()`,
+      [saveId, String(title).slice(0, 200), data, photo]
+    );
+    res.json({ id: saveId });
+  } catch (e) {
+    console.error(e);
+    res.status(500).json({ error: `Database error: ${e.message}` });
+  }
+});
+
+app.delete("/api/saves/:id", async (req, res) => {
+  if (!guardSaves(req, res)) return;
+  try {
+    await db.query("DELETE FROM saves WHERE id = $1", [req.params.id]);
+    res.json({ ok: true });
+  } catch (e) {
+    console.error(e);
+    res.status(500).json({ error: `Database error: ${e.message}` });
   }
 });
 
