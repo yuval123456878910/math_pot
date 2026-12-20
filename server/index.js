@@ -17,6 +17,75 @@ const gemini = process.env.GEMINI_API_KEY ? new GoogleGenAI({ apiKey: process.en
 const GEMINI_MODELS = [...new Set([GEMINI_MODEL, "gemini-3.6-flash", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite"])];
 const client = new Anthropic();
 
+// Free option 2: OpenRouter (OPENROUTER_API_KEY). Used first when set; falls back to Gemini if that key is set too.
+// "openrouter/free" picks a free model that fits the request (images included).
+const OPENROUTER_KEY = process.env.OPENROUTER_API_KEY || "";
+const OPENROUTER_MODELS = [...new Set([process.env.OPENROUTER_MODEL || "openrouter/free", "openrouter/free"])];
+
+// Pull the JSON object out of a reply that may be wrapped in ```json fences or prose.
+function extractJson(text) {
+  const t = text.replace(/^\s*```(?:json)?\s*/i, "").replace(/\s*```\s*$/, "");
+  const a = t.indexOf("{");
+  const b = t.lastIndexOf("}");
+  return a >= 0 && b > a ? t.slice(a, b + 1) : t;
+}
+
+async function recognizeWithOpenRouter({ image, mediaType, userText }) {
+  let lastErr;
+  for (const model of OPENROUTER_MODELS) {
+    try {
+      const r = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${OPENROUTER_KEY}`,
+          "Content-Type": "application/json",
+          "X-Title": "Photo to LaTeX",
+        },
+        body: JSON.stringify({
+          model,
+          messages: [
+            {
+              role: "system",
+              content:
+                SYSTEM_PROMPT +
+                "\n\nReply with ONLY one JSON object (no markdown, no prose) matching this JSON Schema:\n" +
+                JSON.stringify(SCHEMA),
+            },
+            {
+              role: "user",
+              content: [
+                { type: "text", text: userText },
+                { type: "image_url", image_url: { url: `data:${mediaType};base64,${image}` } },
+              ],
+            },
+          ],
+          response_format: { type: "json_object" },
+          temperature: 0,
+        }),
+        signal: AbortSignal.timeout(90_000),
+      });
+      const data = await r.json().catch(() => ({}));
+      if (!r.ok || data.error) {
+        const err = new Error(data.error?.message || `HTTP ${r.status}`);
+        err.status = data.error?.code && Number(data.error.code) >= 400 ? Number(data.error.code) : r.status;
+        throw err;
+      }
+      const text = data.choices?.[0]?.message?.content;
+      if (!text) throw Object.assign(new Error("empty reply"), { status: 502 });
+      const parsed = parseModelJson(extractJson(typeof text === "string" ? text : text.map((p) => p.text ?? "").join("")));
+      if (!Array.isArray(parsed?.steps)) throw Object.assign(new Error("reply was not in the expected format"), { status: 502 });
+      parsed.rotation ??= "0";
+      parsed.notes ??= "";
+      return parsed;
+    } catch (err) {
+      lastErr = err;
+      if ([401, 402, 403].includes(err.status)) break; // key problem: another model won't help
+      console.warn(`OpenRouter ${model} failed (${err.status ?? err.name}: ${err.message})`);
+    }
+  }
+  throw lastErr;
+}
+
 const SYSTEM_PROMPT = `You transcribe photos of HANDWRITTEN math solutions into clean LaTeX, one solution step per line.
 
 Reading the page:
@@ -116,6 +185,26 @@ app.post("/api/recognize", async (req, res) => {
   const userText =
     "Transcribe this handwritten solution into itemized LaTeX steps." +
     (hint ? `\nExtra context from the user: ${hint}` : "");
+
+  // Free option: OpenRouter (used first whenever OPENROUTER_API_KEY is set).
+  if (OPENROUTER_KEY) {
+    try {
+      return res.json(await recognizeWithOpenRouter({ image, mediaType, userText }));
+    } catch (error) {
+      console.error(error);
+      if (!gemini) {
+        const status = error.status ?? 500;
+        const msg =
+          status === 429
+            ? "OpenRouter free limit reached — wait a minute and try again."
+            : status === 401 || status === 403
+              ? "OpenRouter rejected the key (check OPENROUTER_API_KEY)."
+              : `OpenRouter error: ${error.message}`;
+        return res.status(status >= 400 && status < 600 ? status : 500).json({ error: msg });
+      }
+      console.warn("OpenRouter failed, falling back to Gemini");
+    }
+  }
 
   // Free option: Google Gemini (used whenever GEMINI_API_KEY is set).
   if (gemini) {
@@ -224,5 +313,5 @@ if (fs.existsSync(dist)) {
 }
 
 app.listen(PORT, () =>
-  console.log(`API listening on http://localhost:${PORT} using ${gemini ? `Gemini (${GEMINI_MODEL})` : "Claude"}`)
+  console.log(`API listening on http://localhost:${PORT} using ${[OPENROUTER_KEY && `OpenRouter (${OPENROUTER_MODELS[0]})`, gemini && `Gemini (${GEMINI_MODEL})`].filter(Boolean).join(" → ") || "Claude"}`)
 );

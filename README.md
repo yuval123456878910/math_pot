@@ -5,6 +5,7 @@ Take a photo of a handwritten math solution and get it back as numbered LaTeX li
 ## Setup
 
 1. Copy `.env.example` to `.env` and set **one** key:
+   - **Free:** `OPENROUTER_API_KEY` from https://openrouter.ai/keys. Uses the free `openrouter/free` router by default (change with `OPENROUTER_MODEL`). If `GEMINI_API_KEY` is also set, Gemini is the backup when OpenRouter fails.
    - **Free:** `GEMINI_API_KEY` from https://aistudio.google.com/apikey (Google free tier; Google may use free-tier content to improve its products, and there are per-minute/day limits). Change the model with `GEMINI_MODEL` if needed.
    - **Paid:** `ANTHROPIC_API_KEY` from https://platform.claude.com (used only when no Gemini key is set).
 2. `npm install`
