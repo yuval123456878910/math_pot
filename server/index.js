@@ -22,7 +22,14 @@ const client = new Anthropic();
 // Free option 2: OpenRouter (OPENROUTER_API_KEY). Used first when set; falls back to Gemini if that key is set too.
 // "openrouter/free" picks a free model that fits the request (images included).
 const OPENROUTER_KEY = process.env.OPENROUTER_API_KEY || "";
-const OPENROUTER_MODELS = [...new Set([process.env.OPENROUTER_MODEL || "openrouter/free", "openrouter/free"])];
+// Free models only: "openrouter/free" (routes to free models) or a model id ending in ":free".
+// A paid model in OPENROUTER_MODEL is ignored, so the key can never be charged.
+const isFreeModel = (m) => m === "openrouter/free" || /:free$/.test(m);
+const wantedModel = (process.env.OPENROUTER_MODEL || "").trim();
+if (wantedModel && !isFreeModel(wantedModel)) {
+  console.warn(`OPENROUTER_MODEL "${wantedModel}" is not a free model, ignoring it (use openrouter/free or a ":free" model).`);
+}
+const OPENROUTER_MODELS = [...new Set([isFreeModel(wantedModel) ? wantedModel : "openrouter/free", "openrouter/free"])];
 
 // Pull the JSON object out of a reply that may be wrapped in ```json fences or prose.
 function extractJson(text) {
@@ -34,7 +41,7 @@ function extractJson(text) {
 
 async function recognizeWithOpenRouter({ image, mediaType, userText, key = OPENROUTER_KEY }) {
   let lastErr;
-  for (const model of OPENROUTER_MODELS) {
+  for (const model of OPENROUTER_MODELS.filter(isFreeModel)) {
     try {
       const r = await fetch("https://openrouter.ai/api/v1/chat/completions", {
         method: "POST",
