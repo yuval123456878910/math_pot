@@ -270,7 +270,7 @@ app.post("/api/recognize", async (req, res) => {
   }
 
   if (!passwordOk(req)) {
-    return res.status(401).json({ error: "Enter the app password in ⚙ Settings, or add your own API key there." });
+    return res.status(401).json({ error: "Enter the app password in Settings, or add your own API key there." });
   }
 
   // Server keys. "auto" = OpenRouter, then Gemini, then Claude.
@@ -278,7 +278,7 @@ app.post("/api/recognize", async (req, res) => {
     provider === "openrouter" ? ["openrouter"] : provider === "gemini" ? ["gemini"] : ["openrouter", "gemini", "claude"];
   const available = order.filter((p) => (p === "openrouter" ? OPENROUTER_KEY : p === "gemini" ? gemini : true));
   if (!available.length) {
-    return res.status(400).json({ error: `No ${provider === "gemini" ? "Gemini" : "OpenRouter"} key is set on the server. Pick another AI in ⚙ Settings.` });
+    return res.status(400).json({ error: `No ${provider === "gemini" ? "Gemini" : "OpenRouter"} key is set on the server. Pick another AI in Settings.` });
   }
 
   for (const [i, p] of available.entries()) {
@@ -380,7 +380,7 @@ function guardSaves(req, res) {
     return false;
   }
   if (!passwordOk(req)) {
-    res.status(401).json({ error: "Enter the app password in ⚙ Settings to use saved solutions." });
+    res.status(401).json({ error: "Enter the app password in Settings to use saved solutions." });
     return false;
   }
   return true;

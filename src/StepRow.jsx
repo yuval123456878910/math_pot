@@ -1,3 +1,4 @@
+import { AlertTriangle, ChevronDown, ChevronUp, Pencil, Sparkles, Trash2 } from "lucide-react";
 import { useState } from "react";
 import Tex from "./Tex.jsx";
 import RichText, { splitMath } from "./RichText.jsx";
@@ -21,7 +22,7 @@ export default function StepRow({ step, index, number, total, onChange, onMove, 
           <span className={`badge badge-${step.kind}`}>{KIND_LABEL[step.kind]}</span>
         </div>
 
-        {step.warning && <div className="warning">⚠ {step.warning}</div>}
+        {step.warning && <div className="warning"><AlertTriangle size={15} /> {step.warning}</div>}
 
         {editing && (
           <div className="edit-box">
@@ -64,7 +65,7 @@ export default function StepRow({ step, index, number, total, onChange, onMove, 
             <div className="edit-row">
               {step.suggestion && step.suggestion !== step.explanation && (
                 <button className="btn small ghost" onClick={() => set({ explanation: step.suggestion })} dir="auto">
-                  ✨ Use suggestion: “<RichText text={step.suggestion} />”
+                  <Sparkles size={14} /> Use suggestion: “<RichText text={step.suggestion} />”
                 </button>
               )}
               <button
@@ -84,10 +85,10 @@ export default function StepRow({ step, index, number, total, onChange, onMove, 
       </div>
 
       <div className="step-tools">
-        <button className="icon-btn" disabled={index === 0} onClick={() => onMove(-1)} title="Move up">↑</button>
-        <button className="icon-btn" disabled={index === total - 1} onClick={() => onMove(1)} title="Move down">↓</button>
-        <button className="icon-btn" onClick={() => setEditing((e) => !e)} title="Edit LaTeX">✎</button>
-        <button className="icon-btn danger" onClick={onDelete} title="Delete line">✕</button>
+        <button className="icon-btn" disabled={index === 0} onClick={() => onMove(-1)} title="Move up"><ChevronUp size={18} /></button>
+        <button className="icon-btn" disabled={index === total - 1} onClick={() => onMove(1)} title="Move down"><ChevronDown size={18} /></button>
+        <button className="icon-btn" onClick={() => setEditing((e) => !e)} title="Edit LaTeX"><Pencil size={16} /></button>
+        <button className="icon-btn danger" onClick={onDelete} title="Delete line"><Trash2 size={16} /></button>
       </div>
     </li>
   );

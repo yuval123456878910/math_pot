@@ -7,6 +7,10 @@ import { prepareImage, rotateImage } from "./imageUtils.js";
 import { lineNumbers } from "./numbering.js";
 import Settings, { loadSettings, authHeaders } from "./Settings.jsx";
 import Saves, { makeThumb } from "./Saves.jsx";
+import {
+  Camera as CameraIcon, Copy, Download, FileCode2, FolderOpen, Info, Menu, Plus, RotateCw,
+  Save, Settings as SettingsIcon, Share2, Sparkles, Upload, X,
+} from "lucide-react";
 
 const STORAGE_KEY = "photo-math-latex:v1";
 const uid = () => Math.random().toString(36).slice(2, 10);
@@ -42,7 +46,9 @@ export default function App() {
   const [toast, setToast] = useState("");
   const [dragOver, setDragOver] = useState(false);
   const [settings, setSettings] = useState(loadSettings);
-  const [panel, setPanel] = useState(""); // "", "settings" or "saves"
+  const [panel, setPanel] = useState("saves"); // sidebar section: "saves" or "settings"
+  const [navOpen, setNavOpen] = useState(false); // sidebar drawer on phones
+  const [savesVersion, setSavesVersion] = useState(0);
   const [saveId, setSaveId] = useState(saved.saveId ?? null);
   const [saving, setSaving] = useState(false);
   const fileRef = useRef(null);
@@ -234,7 +240,8 @@ export default function App() {
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || `Server error ${res.status}`);
       setSaveId(data.id);
-      setToast("Saved — open it from 📁 Saved on any device");
+      setSavesVersion((v) => v + 1);
+      setToast("Saved — open it from Saved on any device");
     } catch (e) {
       setToast(e.message);
     } finally {
@@ -251,7 +258,7 @@ export default function App() {
     setPhoto(item.photo ? { dataUrl: item.photo, base64: item.photo.split(",")[1], mediaType: "image/jpeg" } : null);
     setSaveId(item.id);
     setError("");
-    setPanel("");
+    setNavOpen(false);
     setToast("Opened");
   }
 
@@ -262,6 +269,7 @@ export default function App() {
     setPhoto(null);
     setSaveId(null);
     setError("");
+    setNavOpen(false);
   }
 
   const setOpt = (k, v) => setOpts((o) => ({ ...o, [k]: v }));
@@ -270,28 +278,53 @@ export default function App() {
   const hasSuggestions = steps.some((s) => s.suggestion && !s.explanation);
 
   return (
+    <div className="shell">
+      {navOpen && <div className="scrim" onClick={() => setNavOpen(false)} />}
+      <aside className={`sidebar ${navOpen ? "open" : ""}`}>
+        <div className="side-brand">
+          <img className="logo" src="/icon-192.png" alt="" />
+          <strong>Photo → LaTeX</strong>
+          <button className="icon-btn side-close" onClick={() => setNavOpen(false)} title="Close menu">
+            <X size={20} />
+          </button>
+        </div>
+        <nav className="side-nav">
+          <button className="nav-item" onClick={newSolution}>
+            <Plus size={19} /> New solution
+          </button>
+          <button className={`nav-item ${panel === "saves" ? "on" : ""}`} onClick={() => setPanel("saves")}>
+            <FolderOpen size={19} /> Saved
+          </button>
+          <button className={`nav-item ${panel === "settings" ? "on" : ""}`} onClick={() => setPanel("settings")}>
+            <SettingsIcon size={19} /> Settings
+          </button>
+        </nav>
+        <div className="side-body">
+          {panel === "settings" ? (
+            <Settings settings={settings} onChange={setSettings} />
+          ) : (
+            <Saves
+              settings={settings}
+              currentId={saveId}
+              refreshKey={savesVersion}
+              onOpen={openSave}
+              onOpenSettings={() => setPanel("settings")}
+            />
+          )}
+        </div>
+      </aside>
+
     <div className="app">
       <header className="topbar">
+        <button className="icon-btn menu-btn" onClick={() => setNavOpen(true)} title="Menu">
+          <Menu size={22} />
+        </button>
         <img className="logo" src="/icon-192.png" alt="" />
         <div>
           <h1>Photo → LaTeX</h1>
           <p>Snap a handwritten solution, get clean numbered LaTeX lines you can send as an image.</p>
         </div>
-        <div className="top-actions">
-          <button className="btn small" onClick={newSolution}>＋ New</button>
-          <button className={`btn small ${panel === "saves" ? "primary" : ""}`} onClick={() => setPanel(panel === "saves" ? "" : "saves")}>
-            📁 Saved
-          </button>
-          <button className={`btn small ${panel === "settings" ? "primary" : ""}`} onClick={() => setPanel(panel === "settings" ? "" : "settings")}>
-            ⚙ Settings
-          </button>
-        </div>
       </header>
-
-      {panel === "settings" && <Settings settings={settings} onChange={setSettings} onClose={() => setPanel("")} />}
-      {panel === "saves" && (
-        <Saves settings={settings} currentId={saveId} onOpen={openSave} onClose={() => setPanel("")} onOpenSettings={() => setPanel("settings")} />
-      )}
 
       <main className="layout">
         {/* ---------------- capture ---------------- */}
@@ -316,19 +349,19 @@ export default function App() {
               <img src={photo.dataUrl} alt="Your handwritten solution" />
             ) : (
               <div className="dropzone-empty">
-                <div className="big-icon">📷</div>
+                <div className="big-icon"><CameraIcon size={44} strokeWidth={1.5} /></div>
                 <p>Take a photo, upload, drag &amp; drop, or paste an image</p>
               </div>
             )}
           </div>
 
           <div className="btn-row">
-            <button className="btn primary" onClick={openCamera}>📷 Take photo</button>
-            <button className="btn" onClick={() => fileRef.current?.click()}>⬆ Upload</button>
+            <button className="btn primary" onClick={openCamera}><CameraIcon size={18} /> Take photo</button>
+            <button className="btn" onClick={() => fileRef.current?.click()}><Upload size={18} /> Upload</button>
             {photo && (
               <>
                 <button className="btn" disabled={Boolean(loading)} onClick={async () => setPhoto(await rotateImage(photo, 90))} title="Turn the photo a quarter turn clockwise">
-                  ⟳ Rotate
+                  <RotateCw size={18} /> Rotate
                 </button>
                 <button className="btn ghost" onClick={() => setPhoto(null)}>Clear</button>
               </>
@@ -360,7 +393,7 @@ export default function App() {
           />
 
           <button className="btn primary wide" disabled={!photo || loading} onClick={recognize}>
-            {loading ? <span className="spinner" /> : "✨"} {loading || "Convert to LaTeX"}
+            {loading ? <span className="spinner" /> : <Sparkles size={18} />} {loading || "Convert to LaTeX"}
           </button>
           {loading && <p className="muted small">Hard-to-read pages can take up to a minute.</p>}
           {error && <div className="error">{error}</div>}
@@ -371,7 +404,7 @@ export default function App() {
           <div className="section-head">
             <h2>2 · Lines</h2>
             {hasSuggestions && (
-              <button className="btn small ghost" onClick={fillSuggestions}>✨ Add all suggested explanations</button>
+              <button className="btn small ghost" onClick={fillSuggestions}><Sparkles size={15} /> Add all suggested explanations</button>
             )}
           </div>
 
@@ -386,7 +419,7 @@ export default function App() {
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
               />
-              {notes && <div className="notes">ℹ {notes}</div>}
+              {notes && <div className="notes"><Info size={15} /> {notes}</div>}
               <ol className="steps">
                 {steps.map((s, i) => (
                   <StepRow
@@ -443,12 +476,12 @@ export default function App() {
             </div>
 
             <div className="btn-row">
-              <button className="btn primary" onClick={copyImage}>⧉ Copy image</button>
-              <button className="btn" onClick={shareImage}>↗ Share</button>
-              <button className="btn" onClick={() => downloadImage()}>⬇ PNG</button>
-              <button className="btn ghost" onClick={copyLatex}>{"{ }"} Copy LaTeX</button>
+              <button className="btn primary" onClick={copyImage}><Copy size={18} /> Copy image</button>
+              <button className="btn" onClick={shareImage}><Share2 size={18} /> Share</button>
+              <button className="btn" onClick={() => downloadImage()}><Download size={18} /> PNG</button>
+              <button className="btn ghost" onClick={copyLatex}><FileCode2 size={18} /> Copy LaTeX</button>
               <button className="btn" disabled={saving} onClick={saveToAccount}>
-                {saving ? <span className="spinner" /> : "💾"} {saveId ? "Update save" : "Save"}
+                {saving ? <span className="spinner" /> : <Save size={18} />} {saveId ? "Update save" : "Save"}
               </button>
             </div>
           </section>
@@ -465,6 +498,7 @@ export default function App() {
         />
       )}
       {toast && <div className="toast">{toast}</div>}
+    </div>
     </div>
   );
 }

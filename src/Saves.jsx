@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Trash2 } from "lucide-react";
 import { authHeaders } from "./Settings.jsx";
 
 // Small JPEG of the photo to keep with the save.
@@ -14,7 +15,7 @@ export async function makeThumb(dataUrl, maxSide = 1200) {
   return c.toDataURL("image/jpeg", 0.8);
 }
 
-export default function Saves({ settings, currentId, onOpen, onClose, onOpenSettings }) {
+export default function Saves({ settings, currentId, onOpen, onOpenSettings, refreshKey }) {
   const [items, setItems] = useState(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState("");
@@ -33,7 +34,7 @@ export default function Saves({ settings, currentId, onOpen, onClose, onOpenSett
   }
   useEffect(() => {
     load();
-  }, [settings.password]);
+  }, [settings.password, refreshKey]);
 
   async function open(id) {
     setBusy(id);
@@ -56,11 +57,7 @@ export default function Saves({ settings, currentId, onOpen, onClose, onOpenSett
   }
 
   return (
-    <section className="card panel">
-      <div className="section-head">
-        <h2>📁 Saved</h2>
-        <button className="btn small ghost" onClick={onClose}>Close</button>
-      </div>
+    <div className="side-section">
       {error && (
         <div className="error">
           {error}{" "}
@@ -70,7 +67,7 @@ export default function Saves({ settings, currentId, onOpen, onClose, onOpenSett
         </div>
       )}
       {items === null && <p className="muted">Loading…</p>}
-      {items?.length === 0 && !error && <p className="muted">Nothing saved yet. Use 💾 Save under “Send as image”.</p>}
+      {items?.length === 0 && !error && <p className="muted">Nothing saved yet. Use Save under “Send as image”.</p>}
       <ul className="save-list">
         {items?.map((it) => (
           <li key={it.id} className={it.id === currentId ? "current" : ""}>
@@ -78,10 +75,10 @@ export default function Saves({ settings, currentId, onOpen, onClose, onOpenSett
               <strong dir="auto">{it.title || it.first_line || "Untitled"}</strong>
               <span>{new Date(it.updated_at).toLocaleString()}</span>
             </button>
-            <button className="btn small ghost" onClick={() => remove(it.id)} title="Delete">🗑</button>
+            <button className="btn small ghost" onClick={() => remove(it.id)} title="Delete"><Trash2 size={16} /></button>
           </li>
         ))}
       </ul>
-    </section>
+    </div>
   );
 }

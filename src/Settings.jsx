@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Check, Eye, EyeOff } from "lucide-react";
 
 const KEY = "photo-math-latex:settings";
 const DEFAULTS = { provider: "auto", password: "", userKey: "" };
@@ -13,7 +14,7 @@ export function loadSettings() {
 
 export const authHeaders = (s) => (s.password ? { "X-App-Password": s.password } : {});
 
-export default function Settings({ settings, onChange, onClose }) {
+export default function Settings({ settings, onChange }) {
   const [config, setConfig] = useState(null);
   const [pwState, setPwState] = useState(""); // "", "ok", "bad"
   const [showKey, setShowKey] = useState(false);
@@ -50,11 +51,7 @@ export default function Settings({ settings, onChange, onClose }) {
   ];
 
   return (
-    <section className="card panel">
-      <div className="section-head">
-        <h2>⚙ Settings</h2>
-        <button className="btn small ghost" onClick={onClose}>Close</button>
-      </div>
+    <div className="side-section">
 
       <label className="field-label">AI that reads the photo</label>
       <div className="choice-list">
@@ -80,7 +77,7 @@ export default function Settings({ settings, onChange, onClose }) {
             />
             <button className="btn small" onClick={checkPassword} disabled={!settings.password}>Check</button>
           </div>
-          {pwState === "ok" && <p className="ok small">✓ Password is correct. It is remembered on this device.</p>}
+          {pwState === "ok" && <p className="ok small"><Check size={14} /> Password is correct. It is remembered on this device.</p>}
           {pwState === "bad" && <p className="error small">Wrong password.</p>}
         </>
       )}
@@ -100,9 +97,11 @@ export default function Settings({ settings, onChange, onClose }) {
           onChange={(e) => set("userKey", e.target.value)}
           placeholder="sk-or-… (OpenRouter) or AIza… (Gemini)"
         />
-        <button className="btn small ghost" onClick={() => setShowKey((v) => !v)}>{showKey ? "Hide" : "Show"}</button>
+        <button className="btn small ghost" onClick={() => setShowKey((v) => !v)} title={showKey ? "Hide" : "Show"}>
+          {showKey ? <EyeOff size={16} /> : <Eye size={16} />}
+        </button>
       </div>
       <p className="muted small">Kept only in this browser and sent straight to that AI for each photo.</p>
-    </section>
+    </div>
   );
 }
