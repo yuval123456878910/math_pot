@@ -235,6 +235,7 @@ app.get("/api/config", (_req, res) =>
     passwordRequired: Boolean(APP_PASSWORD),
     providers: { openrouter: Boolean(OPENROUTER_KEY), gemini: Boolean(gemini) },
     storage: Boolean(db),
+    googleClientId: process.env.GOOGLE_CLIENT_ID || "",
   })
 );
 

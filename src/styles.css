@@ -305,3 +305,4 @@ textarea { resize: vertical; }
 }
 .sidebar .side-close { display: none; }
 @media (max-width: 900px) { .sidebar .side-close { display: inline-flex; } }
+.choice strong { display: inline-flex; align-items: center; gap: 6px; }

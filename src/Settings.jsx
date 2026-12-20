@@ -1,8 +1,10 @@
-import { useEffect, useState } from "react";
-import { Check, Eye, EyeOff } from "lucide-react";
+import { useState } from "react";
+import { Check, Database, Eye, EyeOff } from "lucide-react";
+import { GoogleDriveIcon } from "./Saves.jsx";
+import { driveSignOut, driveSignedIn } from "./storage.js";
 
 const KEY = "photo-math-latex:settings";
-const DEFAULTS = { provider: "auto", password: "", userKey: "" };
+const DEFAULTS = { provider: "auto", password: "", userKey: "", saveTo: "server" };
 
 export function loadSettings() {
   try {
@@ -14,17 +16,10 @@ export function loadSettings() {
 
 export const authHeaders = (s) => (s.password ? { "X-App-Password": s.password } : {});
 
-export default function Settings({ settings, onChange }) {
-  const [config, setConfig] = useState(null);
+export default function Settings({ settings, onChange, config }) {
+  const [, refresh] = useState(0);
   const [pwState, setPwState] = useState(""); // "", "ok", "bad"
   const [showKey, setShowKey] = useState(false);
-
-  useEffect(() => {
-    fetch("/api/config")
-      .then((r) => r.json())
-      .then(setConfig)
-      .catch(() => setConfig(null));
-  }, []);
 
   const set = (k, v) => {
     const next = { ...settings, [k]: v };
@@ -62,6 +57,29 @@ export default function Settings({ settings, onChange }) {
           </button>
         ))}
       </div>
+
+      <label className="field-label">Where to keep saved solutions</label>
+      <div className="choice-list">
+        <button className={`choice ${settings.saveTo !== "gdrive" ? "on" : ""}`} onClick={() => set("saveTo", "server")}>
+          <strong><Database size={16} /> App database</strong>
+          <span>{config?.storage ? "Supabase, needs the app password" : "not connected yet"}</span>
+        </button>
+        <button className={`choice ${settings.saveTo === "gdrive" ? "on" : ""}`} onClick={() => set("saveTo", "gdrive")}>
+          <strong><GoogleDriveIcon size={16} /> Google Drive</strong>
+          <span>{config?.googleClientId ? "your own Drive, no password needed" : "not set up on the server yet"}</span>
+        </button>
+      </div>
+      {settings.saveTo === "gdrive" && driveSignedIn() && (
+        <button
+          className="btn small ghost"
+          onClick={() => {
+            driveSignOut();
+            refresh((n) => n + 1);
+          }}
+        >
+          Disconnect Google Drive
+        </button>
+      )}
 
       {config?.passwordRequired && (
         <>

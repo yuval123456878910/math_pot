@@ -7,6 +7,7 @@ import { prepareImage, rotateImage } from "./imageUtils.js";
 import { lineNumbers } from "./numbering.js";
 import Settings, { loadSettings, authHeaders } from "./Settings.jsx";
 import Saves, { makeThumb } from "./Saves.jsx";
+import { getStore } from "./storage.js";
 import {
   Camera as CameraIcon, Copy, Download, FileCode2, FolderOpen, Info, Menu, Plus, RotateCw,
   Save, Settings as SettingsIcon, Share2, Sparkles, Upload, X,
@@ -50,14 +51,23 @@ export default function App() {
   const [navOpen, setNavOpen] = useState(false); // sidebar drawer on phones
   const [savesVersion, setSavesVersion] = useState(0);
   const [saveId, setSaveId] = useState(saved.saveId ?? null);
+  const [saveWhere, setSaveWhere] = useState(saved.saveWhere ?? "server");
+  const [config, setConfig] = useState(null);
   const [saving, setSaving] = useState(false);
   const fileRef = useRef(null);
   const captureRef = useRef(null);
   const exportRef = useRef(null);
 
   useEffect(() => {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify({ title, notes, steps, opts, saveId }));
-  }, [title, notes, steps, opts, saveId]);
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ title, notes, steps, opts, saveId, saveWhere }));
+  }, [title, notes, steps, opts, saveId, saveWhere]);
+
+  useEffect(() => {
+    fetch("/api/config")
+      .then((r) => r.json())
+      .then(setConfig)
+      .catch(() => setConfig({}));
+  }, []);
 
   useEffect(() => {
     if (!toast) return;
@@ -227,21 +237,17 @@ export default function App() {
   async function saveToAccount() {
     setSaving(true);
     try {
-      const res = await fetch("/api/saves", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", ...authHeaders(settings) },
-        body: JSON.stringify({
-          id: saveId,
-          title,
-          data: { title, notes, steps, opts },
-          photo: photo ? await makeThumb(photo.dataUrl) : null,
-        }),
+      const where = settings.saveTo;
+      const id = await getStore(where, settings, config).save({
+        id: where === saveWhere ? saveId : null, // switched place → a new save there
+        title,
+        data: { title, notes, steps, opts },
+        photo: photo ? await makeThumb(photo.dataUrl) : null,
       });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || `Server error ${res.status}`);
-      setSaveId(data.id);
+      setSaveId(id);
+      setSaveWhere(where);
       setSavesVersion((v) => v + 1);
-      setToast("Saved — open it from Saved on any device");
+      setToast(where === "gdrive" ? "Saved to your Google Drive" : "Saved — open it from Saved on any device");
     } catch (e) {
       setToast(e.message);
     } finally {
@@ -249,7 +255,7 @@ export default function App() {
     }
   }
 
-  function openSave(item) {
+  function openSave(item, where = "server") {
     const d = item.data ?? {};
     setTitle(d.title ?? item.title ?? "");
     setNotes(d.notes ?? "");
@@ -257,6 +263,7 @@ export default function App() {
     if (d.opts) setOpts({ ...DEFAULT_OPTS, ...d.opts });
     setPhoto(item.photo ? { dataUrl: item.photo, base64: item.photo.split(",")[1], mediaType: "image/jpeg" } : null);
     setSaveId(item.id);
+    setSaveWhere(where);
     setError("");
     setNavOpen(false);
     setToast("Opened");
@@ -301,11 +308,12 @@ export default function App() {
         </nav>
         <div className="side-body">
           {panel === "settings" ? (
-            <Settings settings={settings} onChange={setSettings} />
+            <Settings settings={settings} onChange={setSettings} config={config} />
           ) : (
             <Saves
               settings={settings}
-              currentId={saveId}
+              config={config}
+              currentId={settings.saveTo === saveWhere ? saveId : null}
               refreshKey={savesVersion}
               onOpen={openSave}
               onOpenSettings={() => setPanel("settings")}
@@ -481,7 +489,7 @@ export default function App() {
               <button className="btn" onClick={() => downloadImage()}><Download size={18} /> PNG</button>
               <button className="btn ghost" onClick={copyLatex}><FileCode2 size={18} /> Copy LaTeX</button>
               <button className="btn" disabled={saving} onClick={saveToAccount}>
-                {saving ? <span className="spinner" /> : <Save size={18} />} {saveId ? "Update save" : "Save"}
+                {saving ? <span className="spinner" /> : <Save size={18} />} {saveId && saveWhere === settings.saveTo ? "Update save" : "Save"}
               </button>
             </div>
           </section>
