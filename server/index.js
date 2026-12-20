@@ -456,8 +456,15 @@ if (db) {
     photo TEXT,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
-  )`).catch((e) => console.error("Could not create saves table:", e.message));
+  )`)
+    .then(() => db.query(`ALTER TABLE saves ADD COLUMN IF NOT EXISTS folder TEXT NOT NULL DEFAULT ''`))
+    .then(() => db.query(`CREATE TABLE IF NOT EXISTS save_folders (
+      name TEXT PRIMARY KEY,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    )`))
+    .catch((e) => console.error("Could not create saves tables:", e.message));
 }
+const cleanFolder = (f) => String(f ?? "").replace(/[\u0000-\u001f/\\]/g, " ").trim().slice(0, 80);
 
 function guardSaves(req, res) {
   if (!db) {
@@ -479,7 +486,8 @@ app.get("/api/saves", async (req, res) => {
   if (!guardSaves(req, res)) return;
   try {
     const { rows } = await db.query(
-      "SELECT id, title, (data->'steps'->0->>'latex') AS first_line, created_at, updated_at FROM saves ORDER BY updated_at DESC LIMIT 200"
+      "SELECT id, title, folder, (data->'steps'->0->>'latex') AS first_line, created_at, updated_at FROM saves WHERE folder = $1 ORDER BY updated_at DESC LIMIT 500",
+      [cleanFolder(req.query.folder)]
     );
     res.json(rows);
   } catch (e) {
@@ -503,6 +511,7 @@ app.get("/api/saves/:id", async (req, res) => {
 app.post("/api/saves", async (req, res) => {
   if (!guardSaves(req, res)) return;
   const { id, title = "", data, photo = null } = req.body ?? {};
+  const folder = cleanFolder(req.body?.folder);
   if (!data || !Array.isArray(data.steps)) return res.status(400).json({ error: "Nothing to save" });
   if (photo && (typeof photo !== "string" || !photo.startsWith("data:image/") || photo.length > 3_000_000)) {
     return res.status(400).json({ error: "Photo is too large or not an image" });
@@ -510,11 +519,85 @@ app.post("/api/saves", async (req, res) => {
   const saveId = typeof id === "string" && /^[a-z0-9]{6,20}$/.test(id) ? id : crypto.randomBytes(6).toString("hex");
   try {
     await db.query(
-      `INSERT INTO saves (id, title, data, photo) VALUES ($1, $2, $3, $4)
+      `INSERT INTO saves (id, title, data, photo, folder) VALUES ($1, $2, $3, $4, $5)
        ON CONFLICT (id) DO UPDATE SET title = $2, data = $3, photo = COALESCE($4, saves.photo), updated_at = now()`,
-      [saveId, String(title).slice(0, 200), data, photo]
+      [saveId, String(title).slice(0, 200), data, photo, folder]
     );
     res.json({ id: saveId });
+  } catch (e) {
+    console.error(e);
+    res.status(500).json({ error: `Database error: ${e.message}` });
+  }
+});
+
+// Move a save into a folder ("" = main list)
+app.patch("/api/saves/:id", async (req, res) => {
+  if (!guardSaves(req, res)) return;
+  try {
+    const folder = cleanFolder(req.body?.folder);
+    if (folder) await db.query("INSERT INTO save_folders (name) VALUES ($1) ON CONFLICT DO NOTHING", [folder]);
+    await db.query("UPDATE saves SET folder = $2 WHERE id = $1", [req.params.id, folder]);
+    res.json({ ok: true });
+  } catch (e) {
+    console.error(e);
+    res.status(500).json({ error: `Database error: ${e.message}` });
+  }
+});
+
+// ---------- folders ----------
+app.get("/api/folders", async (req, res) => {
+  if (!guardSaves(req, res)) return;
+  try {
+    const { rows } = await db.query(
+      `SELECT name, (SELECT count(*)::int FROM saves s WHERE s.folder = f.name) AS count
+       FROM (SELECT name FROM save_folders UNION SELECT DISTINCT folder FROM saves WHERE folder <> '') f
+       ORDER BY lower(name)`
+    );
+    res.json(rows.map((r) => ({ id: r.name, name: r.name, count: r.count })));
+  } catch (e) {
+    console.error(e);
+    res.status(500).json({ error: `Database error: ${e.message}` });
+  }
+});
+
+app.post("/api/folders", async (req, res) => {
+  if (!guardSaves(req, res)) return;
+  const name = cleanFolder(req.body?.name);
+  if (!name) return res.status(400).json({ error: "Folder name is empty" });
+  try {
+    await db.query("INSERT INTO save_folders (name) VALUES ($1) ON CONFLICT DO NOTHING", [name]);
+    res.json({ id: name, name });
+  } catch (e) {
+    console.error(e);
+    res.status(500).json({ error: `Database error: ${e.message}` });
+  }
+});
+
+// Rename a folder: { name }
+app.patch("/api/folders/:name", async (req, res) => {
+  if (!guardSaves(req, res)) return;
+  const from = cleanFolder(req.params.name);
+  const to = cleanFolder(req.body?.name);
+  if (!to) return res.status(400).json({ error: "Folder name is empty" });
+  try {
+    await db.query("INSERT INTO save_folders (name) VALUES ($1) ON CONFLICT DO NOTHING", [to]);
+    await db.query("UPDATE saves SET folder = $2 WHERE folder = $1", [from, to]);
+    if (from !== to) await db.query("DELETE FROM save_folders WHERE name = $1", [from]);
+    res.json({ id: to, name: to });
+  } catch (e) {
+    console.error(e);
+    res.status(500).json({ error: `Database error: ${e.message}` });
+  }
+});
+
+// Delete a folder: its saves move back to the main list (nothing is lost)
+app.delete("/api/folders/:name", async (req, res) => {
+  if (!guardSaves(req, res)) return;
+  const name = cleanFolder(req.params.name);
+  try {
+    await db.query("UPDATE saves SET folder = '' WHERE folder = $1", [name]);
+    await db.query("DELETE FROM save_folders WHERE name = $1", [name]);
+    res.json({ ok: true });
   } catch (e) {
     console.error(e);
     res.status(500).json({ error: `Database error: ${e.message}` });

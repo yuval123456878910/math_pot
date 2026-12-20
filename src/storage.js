@@ -13,16 +13,23 @@ function serverStore(settings) {
     return d;
   };
   return {
-    async list() {
-      const rows = await call("/api/saves");
+    // folder: "" = main list, otherwise a folder id (for the database, the folder's name)
+    async list(folder = "") {
+      const rows = await call(`/api/saves?folder=${encodeURIComponent(folder)}`);
       return rows.map((r) => ({ id: r.id, title: r.title || r.first_line || "", updated_at: r.updated_at }));
     },
     get: (id) => call(`/api/saves/${id}`),
-    async save({ id, title, data, photo }) {
-      const d = await call("/api/saves", { method: "POST", body: JSON.stringify({ id, title, data, photo }) });
+    async save({ id, title, data, photo, folder = "" }) {
+      const d = await call("/api/saves", { method: "POST", body: JSON.stringify({ id, title, data, photo, folder }) });
       return d.id;
     },
     remove: (id) => call(`/api/saves/${id}`, { method: "DELETE" }),
+    move: (id, folder) => call(`/api/saves/${id}`, { method: "PATCH", body: JSON.stringify({ folder }) }),
+    listFolders: () => call("/api/folders"),
+    createFolder: (name) => call("/api/folders", { method: "POST", body: JSON.stringify({ name }) }),
+    renameFolder: (id, name) =>
+      call(`/api/folders/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify({ name }) }),
+    deleteFolder: (id) => call(`/api/folders/${encodeURIComponent(id)}`, { method: "DELETE" }),
   };
 }
 
@@ -171,32 +178,79 @@ function driveStore(clientId, config) {
     return r.status === 204 ? null : r.json();
   };
 
-  async function folder() {
-    if (folderId) return folderId;
-    const q = encodeURIComponent(`name='${FOLDER}' and mimeType='application/vnd.google-apps.folder' and trashed=false`);
-    const found = await gfetch(`${API}/files?q=${q}&fields=files(id)&spaces=drive`);
-    if (found.files?.length) return (folderId = found.files[0].id);
-    const made = await gfetch(`${API}/files?fields=id`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name: FOLDER, mimeType: "application/vnd.google-apps.folder" }),
+  // One shared lookup, so parallel calls can't each create their own "Photo to LaTeX" folder.
+  let folderPromise = null;
+  function folder() {
+    if (folderId) return Promise.resolve(folderId);
+    folderPromise ??= (async () => {
+      const q = encodeURIComponent(`name='${FOLDER}' and mimeType='application/vnd.google-apps.folder' and trashed=false`);
+      const found = await gfetch(`${API}/files?q=${q}&fields=files(id)&spaces=drive`);
+      if (found.files?.length) return (folderId = found.files[0].id);
+      const made = await gfetch(`${API}/files?fields=id`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: FOLDER, mimeType: "application/vnd.google-apps.folder" }),
+      });
+      return (folderId = made.id);
+    })().finally(() => {
+      folderPromise = null;
     });
-    return (folderId = made.id);
+    return folderPromise;
   }
 
+  const FOLDER_MIME = "application/vnd.google-apps.folder";
+  const children = async (parent, mime, fields) => {
+    const q = encodeURIComponent(`'${parent}' in parents and trashed=false and mimeType='${mime}'`);
+    const d = await gfetch(`${API}/files?q=${q}&orderBy=modifiedTime desc&pageSize=500&fields=files(${fields})`);
+    return d.files || [];
+  };
+  const moveTo = async (id, target) => {
+    const f = await gfetch(`${API}/files/${id}?fields=parents`);
+    const from = (f.parents || []).join(",");
+    await gfetch(`${API}/files/${id}?addParents=${target}&removeParents=${from}&fields=id`, { method: "PATCH" });
+  };
+  const jsonHeaders = { "Content-Type": "application/json" };
+
   return {
-    async list() {
-      const q = encodeURIComponent(`'${await folder()}' in parents and trashed=false and mimeType='application/json'`);
-      const d = await gfetch(`${API}/files?q=${q}&orderBy=modifiedTime desc&pageSize=200&fields=files(id,name,modifiedTime)`);
-      return (d.files || []).map((f) => ({ id: f.id, title: f.name.replace(/\.json$/, ""), updated_at: f.modifiedTime }));
+    // folder: "" = main list, otherwise a Drive folder id inside "Photo to LaTeX"
+    async list(folderId = "") {
+      const files = await children(folderId || (await folder()), "application/json", "id,name,modifiedTime");
+      return files.map((f) => ({ id: f.id, title: f.name.replace(/\.json$/, ""), updated_at: f.modifiedTime }));
     },
+    async listFolders() {
+      const root = await folder();
+      const dirs = await children(root, FOLDER_MIME, "id,name");
+      const counts = await Promise.all(dirs.map((d) => children(d.id, "application/json", "id").then((f) => f.length)));
+      return dirs
+        .map((d, i) => ({ id: d.id, name: d.name, count: counts[i] }))
+        .sort((a, b) => a.name.localeCompare(b.name));
+    },
+    async createFolder(name) {
+      const d = await gfetch(`${API}/files?fields=id,name`, {
+        method: "POST",
+        headers: jsonHeaders,
+        body: JSON.stringify({ name, mimeType: FOLDER_MIME, parents: [await folder()] }),
+      });
+      return { id: d.id, name: d.name };
+    },
+    async renameFolder(id, name) {
+      await gfetch(`${API}/files/${id}?fields=id`, { method: "PATCH", headers: jsonHeaders, body: JSON.stringify({ name }) });
+      return { id, name };
+    },
+    // Deleting a folder moves its saves back to the main list first, so nothing is lost.
+    async deleteFolder(id) {
+      const root = await folder();
+      for (const f of await children(id, "application/json", "id")) await moveTo(f.id, root);
+      await gfetch(`${API}/files/${id}`, { method: "DELETE" });
+    },
+    move: async (id, folderId) => moveTo(id, folderId || (await folder())),
     async get(id) {
       const d = await gfetch(`${API}/files/${id}?alt=media`);
       return { ...d, id };
     },
-    async save({ id, title, data, photo }) {
+    async save({ id, title, data, photo, folder: into = "" }) {
       const meta = { name: `${(title || "Untitled").replace(/[\\/]/g, "-").slice(0, 120)}.json`, mimeType: "application/json" };
-      if (!id) meta.parents = [await folder()];
+      if (!id) meta.parents = [into || (await folder())];
       const boundary = "mathpot" + Math.random().toString(36).slice(2);
       const body =
         `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(meta)}\r\n` +

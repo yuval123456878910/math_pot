@@ -50,6 +50,8 @@ export default function App() {
   const [panel, setPanel] = useState("saves"); // sidebar section: "saves" or "settings"
   const [navOpen, setNavOpen] = useState(false); // sidebar drawer on phones
   const [savesVersion, setSavesVersion] = useState(0);
+  const [saveFolder, setSaveFolder] = useState(null); // folder open in the Saved list; new saves go there
+  useEffect(() => setSaveFolder(null), [settings.saveTo]); // folders belong to one storage place
   const [saveId, setSaveId] = useState(saved.saveId ?? null);
   const [saveWhere, setSaveWhere] = useState(saved.saveWhere ?? "server");
   const [config, setConfig] = useState(null);
@@ -240,6 +242,7 @@ export default function App() {
       const where = settings.saveTo;
       const id = await getStore(where, settings, config).save({
         id: where === saveWhere ? saveId : null, // switched place → a new save there
+        folder: saveFolder?.id ?? "",
         title,
         data: { title, notes, steps, opts },
         photo: photo ? await makeThumb(photo.dataUrl) : null,
@@ -248,7 +251,8 @@ export default function App() {
       setSaveWhere(where);
       setSavesVersion((v) => v + 1);
       setToast(
-        where === "gdrive" ? "Saved to your Google Drive" : "Saved — open it from Saved on any device"
+        (where === "gdrive" ? "Saved to your Google Drive" : "Saved — open it from Saved on any device") +
+          (saveFolder && !(where === saveWhere && saveId) ? ` (folder “${saveFolder.name}”)` : "")
       );
     } catch (e) {
       setToast(e.message);
@@ -316,6 +320,8 @@ export default function App() {
               settings={settings}
               config={config}
               currentId={settings.saveTo === saveWhere ? saveId : null}
+              folder={saveFolder}
+              onFolderChange={setSaveFolder}
               refreshKey={savesVersion}
               onOpen={openSave}
               onRenamed={(id, newTitle) => {

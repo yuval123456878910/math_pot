@@ -308,3 +308,17 @@ textarea { resize: vertical; }
 .choice strong { display: inline-flex; align-items: center; gap: 6px; }
 .rename-row { display: flex; gap: 4px; align-items: center; flex: 1; min-width: 0; padding: 2px; }
 .rename-row .text-input { flex: 1; min-width: 0; padding: 8px 10px; }
+
+/* folders in the Saved list */
+.new-folder { align-self: flex-start; }
+.folder-head { display: flex; align-items: center; gap: 6px; padding: 6px 4px; border-radius: 12px; background: var(--blue-100); }
+.folder-head strong { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--navy-900); }
+.folder-head .folder-form { padding: 0; }
+.folder-ico { flex: none; color: var(--blue-600); }
+.folder-open { flex-direction: row !important; align-items: center !important; gap: 10px; }
+.folder-open strong { flex: 1; }
+.folder-open .count { font-size: .78rem; color: var(--muted); background: var(--blue-100); border-radius: 999px; padding: 1px 8px; }
+.folder-row { background: var(--surface); }
+.move-row { display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0; padding: 2px 4px; }
+.move-row select { flex: 1; min-width: 0; padding: 8px 10px; }
+.icon-btn:disabled { opacity: .35; cursor: default; }
