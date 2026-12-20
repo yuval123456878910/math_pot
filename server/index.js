@@ -361,6 +361,8 @@ const db = process.env.DATABASE_URL
     })
   : null;
 if (db) {
+  // A dropped idle connection (Supabase does this) must not crash the server.
+  db.on("error", (e) => console.error("Database connection error:", e.message));
   db.query(`CREATE TABLE IF NOT EXISTS saves (
     id TEXT PRIMARY KEY,
     title TEXT NOT NULL DEFAULT '',
