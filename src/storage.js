@@ -50,50 +50,118 @@ function loadGis() {
   return gisLoading;
 }
 
-export const driveSignedIn = () => Boolean(gToken && gToken.expires > Date.now());
+const GTOKEN_KEY = "photo-math-latex:gdrive-token";
+const GCONSENT_KEY = "photo-math-latex:gdrive-consented";
+const lsGet = (k) => {
+  try {
+    return localStorage.getItem(k);
+  } catch {
+    return null;
+  }
+};
+const lsSet = (k, v) => {
+  try {
+    v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v);
+  } catch {
+    /* private mode */
+  }
+};
+function keepGoogleToken(value, expiresIn) {
+  gToken = { value, expires: Date.now() + (Number(expiresIn) - 60) * 1000 };
+  lsSet(GTOKEN_KEY, JSON.stringify(gToken)); // survives a page reload until it expires (~1 hour)
+  lsSet(GCONSENT_KEY, "1");
+  return value;
+}
+// restore a still-valid token from the last visit
+try {
+  const t = JSON.parse(lsGet(GTOKEN_KEY) || "null");
+  if (t && t.expires > Date.now()) gToken = t;
+} catch {
+  /* ignore */
+}
 
-export async function driveSignIn(clientId, { silent = false } = {}) {
+export const driveSignedIn = () => Boolean(gToken && gToken.expires > Date.now());
+export const driveRemembered = () => driveSignedIn() || lsGet(GCONSENT_KEY) === "1";
+
+// No clicks needed: a saved token, or a fresh one from the server's remembered sign-in.
+export async function driveResume(config) {
+  if (driveSignedIn()) return gToken.value;
+  if (!config?.googleServerAuth || lsGet(GCONSENT_KEY) !== "1") return null;
+  try {
+    const r = await fetch("/api/google/refresh", { method: "POST" });
+    if (!r.ok) {
+      if (r.status === 401) lsSet(GCONSENT_KEY, null); // only a real sign-out/expiry forgets it
+      return null;
+    }
+    const d = await r.json();
+    return keepGoogleToken(d.access_token, d.expires_in);
+  } catch {
+    return null;
+  }
+}
+
+export async function driveSignIn(clientId, config) {
   if (driveSignedIn()) return gToken.value;
   if (!clientId) throw new Error("Google Drive isn't set up on the server yet (GOOGLE_CLIENT_ID is missing).");
+  const resumed = await driveResume(config);
+  if (resumed) return resumed;
   await loadGis();
+  const scope = "https://www.googleapis.com/auth/drive.file";
+
+  if (config?.googleServerAuth) {
+    // Code flow: the server keeps a refresh token, so you stay signed in between visits.
+    const code = await new Promise((resolve, reject) => {
+      window.google.accounts.oauth2
+        .initCodeClient({
+          client_id: clientId,
+          scope,
+          ux_mode: "popup",
+          prompt: "consent", // makes Google hand out the long-lived token on every device
+          callback: (resp) => (resp.error ? reject(new Error(`Google sign-in failed: ${resp.error}`)) : resolve(resp.code)),
+          error_callback: (err) => reject(new Error(err?.type === "popup_closed" ? "Google sign-in was closed." : "Google sign-in failed.")),
+        })
+        .requestCode();
+    });
+    const r = await fetch("/api/google/exchange", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ code }),
+    });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(d.error || "Google sign-in failed.");
+    return keepGoogleToken(d.access_token, d.expires_in);
+  }
+
+  // Browser-only flow (no GOOGLE_CLIENT_SECRET): the token lasts about an hour.
   return new Promise((resolve, reject) => {
     const client = window.google.accounts.oauth2.initTokenClient({
       client_id: clientId,
-      scope: "https://www.googleapis.com/auth/drive.file",
-      callback: (resp) => {
-        if (resp.error) return reject(new Error(`Google sign-in failed: ${resp.error}`));
-        gToken = { value: resp.access_token, expires: Date.now() + (Number(resp.expires_in) - 60) * 1000 };
-        try {
-          localStorage.setItem("photo-math-latex:gdrive-consented", "1");
-        } catch {
-          /* ignore */
-        }
-        resolve(gToken.value);
-      },
+      scope,
+      callback: (resp) =>
+        resp.error ? reject(new Error(`Google sign-in failed: ${resp.error}`)) : resolve(keepGoogleToken(resp.access_token, resp.expires_in)),
       error_callback: (err) => reject(new Error(err?.type === "popup_closed" ? "Google sign-in was closed." : "Google sign-in failed.")),
     });
-    client.requestAccessToken({ prompt: silent ? "" : undefined });
+    client.requestAccessToken({ prompt: lsGet(GCONSENT_KEY) === "1" ? "" : undefined });
   });
 }
 
 export function driveSignOut() {
   if (gToken && window.google?.accounts?.oauth2) window.google.accounts.oauth2.revoke(gToken.value, () => {});
   gToken = null;
-  try {
-    localStorage.removeItem("photo-math-latex:gdrive-consented");
-  } catch {
-    /* ignore */
-  }
+  lsSet(GTOKEN_KEY, null);
+  lsSet(GCONSENT_KEY, null);
+  fetch("/api/google/logout", { method: "POST" }).catch(() => {});
 }
 
-function driveStore(clientId) {
+function driveStore(clientId, config) {
   let folderId = null;
 
   const gfetch = async (url, init = {}) => {
-    const token = await driveSignIn(clientId);
+    const token = await driveSignIn(clientId, config);
     const r = await fetch(url, { ...init, headers: { Authorization: `Bearer ${token}`, ...(init.headers || {}) } });
     if (r.status === 401) {
       gToken = null;
+      lsSet(GTOKEN_KEY, null);
       throw new Error("Google sign-in expired. Tap “Connect Google Drive” again.");
     }
     if (!r.ok) {
@@ -147,8 +215,19 @@ function driveStore(clientId) {
   };
 }
 
+// Rename = rewrite the save with the new title (keeps its lines and photo).
+function withRename(store) {
+  store.rename ??= async (id, title) => {
+    const d = await store.get(id);
+    const data = { ...(d.data || {}), title };
+    return store.save({ id, title, data, photo: d.photo ?? null });
+  };
+  return store;
+}
+
 const driveCache = {};
 export function getStore(where, settings, config) {
-  if (where === "gdrive") return (driveCache[config?.googleClientId] ??= driveStore(config?.googleClientId));
-  return serverStore(settings);
+  if (where === "gdrive") return (driveCache[config?.googleClientId] ??= withRename(driveStore(config?.googleClientId, config)));
+  return withRename(serverStore(settings));
 }
+

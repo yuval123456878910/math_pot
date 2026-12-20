@@ -9,6 +9,7 @@ Take a photo of a handwritten math solution and get it back as numbered LaTeX li
    - **Free:** `GEMINI_API_KEY` from https://aistudio.google.com/apikey (Google free tier; Google may use free-tier content to improve its products, and there are per-minute/day limits). Change the model with `GEMINI_MODEL` if needed.
    - **Paid:** `ANTHROPIC_API_KEY` from https://platform.claude.com (used only when no Gemini key is set).
    - **Lock it:** set `APP_PASSWORD`. Visitors then need the password (⚙ Settings) to use your keys, or can paste their own OpenRouter/Gemini key there.
+   - **Google Drive saving:** set `GOOGLE_CLIENT_ID` (OAuth Web client, origin = your site). Add `GOOGLE_CLIENT_SECRET` too so sign-in is remembered between visits.
    - **Saved solutions:** set `DATABASE_URL` to a Postgres database (with `APP_PASSWORD`) to get 💾 Save and 📁 Saved, available from any device.
 2. `npm install`
 3. `npm run dev` and open http://localhost:5173

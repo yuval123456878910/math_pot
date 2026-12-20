@@ -247,7 +247,9 @@ export default function App() {
       setSaveId(id);
       setSaveWhere(where);
       setSavesVersion((v) => v + 1);
-      setToast(where === "gdrive" ? "Saved to your Google Drive" : "Saved — open it from Saved on any device");
+      setToast(
+        where === "gdrive" ? "Saved to your Google Drive" : "Saved — open it from Saved on any device"
+      );
     } catch (e) {
       setToast(e.message);
     } finally {
@@ -316,6 +318,9 @@ export default function App() {
               currentId={settings.saveTo === saveWhere ? saveId : null}
               refreshKey={savesVersion}
               onOpen={openSave}
+              onRenamed={(id, newTitle) => {
+                if (id === saveId && settings.saveTo === saveWhere) setTitle(newTitle);
+              }}
               onOpenSettings={() => setPanel("settings")}
             />
           )}

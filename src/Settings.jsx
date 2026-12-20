@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Check, Database, Eye, EyeOff } from "lucide-react";
 import { GoogleDriveIcon } from "./Saves.jsx";
-import { driveSignOut, driveSignedIn } from "./storage.js";
+import { driveRemembered, driveSignOut } from "./storage.js";
 
 const KEY = "photo-math-latex:settings";
 const DEFAULTS = { provider: "auto", password: "", userKey: "", saveTo: "server" };
@@ -69,7 +69,7 @@ export default function Settings({ settings, onChange, config }) {
           <span>{config?.googleClientId ? "your own Drive, no password needed" : "not set up on the server yet"}</span>
         </button>
       </div>
-      {settings.saveTo === "gdrive" && driveSignedIn() && (
+      {settings.saveTo === "gdrive" && driveRemembered() && (
         <button
           className="btn small ghost"
           onClick={() => {

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import { Trash2 } from "lucide-react";
-import { driveSignIn, driveSignedIn, getStore } from "./storage.js";
+import { Check, Pencil, Trash2, X } from "lucide-react";
+import { driveResume, driveSignIn, getStore } from "./storage.js";
 
 // Small JPEG of the photo to keep with the save.
 export async function makeThumb(dataUrl, maxSide = 1200) {
@@ -17,16 +17,17 @@ export async function makeThumb(dataUrl, maxSide = 1200) {
 
 const PLACE = { server: "the app's database", gdrive: "Google Drive" };
 
-export default function Saves({ settings, config, currentId, onOpen, onOpenSettings, refreshKey }) {
+export default function Saves({ settings, config, currentId, onOpen, onOpenSettings, onRenamed, refreshKey }) {
   const where = settings.saveTo;
   const [items, setItems] = useState(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState("");
   const [needsGoogle, setNeedsGoogle] = useState(false);
+  const [renaming, setRenaming] = useState(null); // { id, title }
 
   async function load() {
     setError("");
-    if (where === "gdrive" && !driveSignedIn()) {
+    if (where === "gdrive" && !(await driveResume(config))) {
       setNeedsGoogle(true);
       setItems([]);
       return;
@@ -46,7 +47,7 @@ export default function Saves({ settings, config, currentId, onOpen, onOpenSetti
 
   async function connectGoogle() {
     try {
-      await driveSignIn(config?.googleClientId);
+      await driveSignIn(config?.googleClientId, config);
       load();
     } catch (e) {
       setError(e.message);
@@ -59,6 +60,26 @@ export default function Saves({ settings, config, currentId, onOpen, onOpenSetti
       onOpen({ ...(await getStore(where, settings, config).get(id)), id }, where);
     } catch (e) {
       setError(e.message);
+    } finally {
+      setBusy("");
+    }
+  }
+
+  async function rename() {
+    const { id, title } = renaming;
+    const clean = title.trim();
+    setRenaming(null);
+    const old = items.find((it) => it.id === id);
+    if (!clean || clean === old?.title) return;
+    setItems((list) => list.map((it) => (it.id === id ? { ...it, title: clean } : it)));
+    setBusy(id);
+    try {
+      await getStore(where, settings, config).rename(id, clean);
+      onRenamed?.(id, clean);
+      load();
+    } catch (e) {
+      setError(e.message);
+      load();
     } finally {
       setBusy("");
     }
@@ -97,13 +118,40 @@ export default function Saves({ settings, config, currentId, onOpen, onOpenSetti
       <ul className="save-list">
         {items?.map((it) => (
           <li key={it.id} className={it.id === currentId ? "current" : ""}>
-            <button className="save-open" onClick={() => open(it.id)} disabled={Boolean(busy)}>
-              <strong dir="auto">{it.title || "Untitled"}</strong>
-              <span>{new Date(it.updated_at).toLocaleString()}</span>
-            </button>
-            <button className="btn small ghost" onClick={() => remove(it.id)} title="Delete">
-              <Trash2 size={16} />
-            </button>
+            {renaming?.id === it.id ? (
+              <form
+                className="rename-row"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  rename();
+                }}
+              >
+                <input
+                  className="text-input"
+                  dir="auto"
+                  autoFocus
+                  value={renaming.title}
+                  onChange={(e) => setRenaming({ id: it.id, title: e.target.value })}
+                  onKeyDown={(e) => e.key === "Escape" && setRenaming(null)}
+                  placeholder="New name"
+                />
+                <button type="submit" className="icon-btn" title="Save name"><Check size={17} /></button>
+                <button type="button" className="icon-btn" title="Cancel" onClick={() => setRenaming(null)}><X size={17} /></button>
+              </form>
+            ) : (
+              <>
+                <button className="save-open" onClick={() => open(it.id)} disabled={Boolean(busy)}>
+                  <strong dir="auto">{it.title || "Untitled"}</strong>
+                  <span>{busy === it.id ? "Saving…" : new Date(it.updated_at).toLocaleString()}</span>
+                </button>
+                <button className="icon-btn" onClick={() => setRenaming({ id: it.id, title: it.title || "" })} title="Rename">
+                  <Pencil size={16} />
+                </button>
+                <button className="icon-btn danger" onClick={() => remove(it.id)} title="Delete">
+                  <Trash2 size={16} />
+                </button>
+              </>
+            )}
           </li>
         ))}
       </ul>
@@ -123,3 +171,4 @@ export function GoogleDriveIcon({ size = 18 }) {
     </svg>
   );
 }
+

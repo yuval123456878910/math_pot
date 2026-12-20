@@ -306,3 +306,5 @@ textarea { resize: vertical; }
 .sidebar .side-close { display: none; }
 @media (max-width: 900px) { .sidebar .side-close { display: inline-flex; } }
 .choice strong { display: inline-flex; align-items: center; gap: 6px; }
+.rename-row { display: flex; gap: 4px; align-items: center; flex: 1; min-width: 0; padding: 2px; }
+.rename-row .text-input { flex: 1; min-width: 0; padding: 8px 10px; }

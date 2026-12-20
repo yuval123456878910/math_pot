@@ -243,6 +243,7 @@ app.get("/api/config", (_req, res) =>
     providers: { openrouter: Boolean(OPENROUTER_KEY), gemini: Boolean(gemini) },
     storage: Boolean(db),
     googleClientId: process.env.GOOGLE_CLIENT_ID || "",
+    googleServerAuth: Boolean(GOOGLE_SECRET && process.env.GOOGLE_CLIENT_ID),
   })
 );
 
@@ -357,6 +358,84 @@ app.post("/api/recognize", async (req, res) => {
     }
     res.status(500).json({ error: error.message || "Unknown server error" });
   }
+});
+
+// ---------- Google Drive: stay signed in ----------
+// With GOOGLE_CLIENT_SECRET set, the browser trades a one-time code for tokens here. The long-lived
+// refresh token is kept only in an encrypted, httpOnly cookie, so each visit can get a fresh access token.
+const GOOGLE_SECRET = process.env.GOOGLE_CLIENT_SECRET || "";
+const GCOOKIE = "gdrt";
+const cookieKey = crypto.createHash("sha256").update(`photo-latex-cookie:${GOOGLE_SECRET}`).digest();
+const seal = (text) => {
+  const iv = crypto.randomBytes(12);
+  const c = crypto.createCipheriv("aes-256-gcm", cookieKey, iv);
+  const ct = Buffer.concat([c.update(text, "utf8"), c.final()]);
+  return Buffer.concat([iv, c.getAuthTag(), ct]).toString("base64url");
+};
+const unseal = (s) => {
+  try {
+    const b = Buffer.from(s, "base64url");
+    const d = crypto.createDecipheriv("aes-256-gcm", cookieKey, b.subarray(0, 12));
+    d.setAuthTag(b.subarray(12, 28));
+    return Buffer.concat([d.update(b.subarray(28)), d.final()]).toString("utf8");
+  } catch {
+    return null;
+  }
+};
+const readCookie = (req, name) =>
+  (req.headers.cookie || "")
+    .split(/;\s*/)
+    .map((p) => p.split("="))
+    .find(([k]) => k === name)?.[1];
+const setRt = (res, value, maxAge) =>
+  res.append(
+    "Set-Cookie",
+    `${GCOOKIE}=${value}; Path=/api/google; HttpOnly; Secure; SameSite=Lax; Max-Age=${maxAge}`
+  );
+
+async function googleToken(params) {
+  const r = await fetch("https://oauth2.googleapis.com/token", {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ client_id: process.env.GOOGLE_CLIENT_ID, client_secret: GOOGLE_SECRET, ...params }),
+  });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw Object.assign(new Error(d.error_description || d.error || `HTTP ${r.status}`), { code: d.error });
+  return d;
+}
+
+app.post("/api/google/exchange", async (req, res) => {
+  if (!GOOGLE_SECRET) return res.status(404).json({ error: "Not set up" });
+  try {
+    const d = await googleToken({ code: String(req.body?.code ?? ""), grant_type: "authorization_code", redirect_uri: "postmessage" });
+    if (d.refresh_token) setRt(res, seal(d.refresh_token), 60 * 60 * 24 * 180);
+    res.json({ access_token: d.access_token, expires_in: d.expires_in, remembered: Boolean(d.refresh_token) });
+  } catch (e) {
+    console.error("Google exchange failed:", e.message);
+    res.status(400).json({ error: `Google sign-in failed: ${e.message}` });
+  }
+});
+
+app.post("/api/google/refresh", async (req, res) => {
+  const rt = GOOGLE_SECRET && unseal(readCookie(req, GCOOKIE) || "");
+  if (!rt) return res.status(401).json({ error: "Not signed in" });
+  try {
+    const d = await googleToken({ refresh_token: rt, grant_type: "refresh_token" });
+    res.json({ access_token: d.access_token, expires_in: d.expires_in });
+  } catch (e) {
+    if (e.code === "invalid_grant") {
+      setRt(res, "", 0); // revoked or expired: forget it
+      return res.status(401).json({ error: `Google sign-in expired: ${e.message}` });
+    }
+    res.status(502).json({ error: `Couldn't reach Google: ${e.message}` }); // keep the sign-in for next time
+  }
+});
+
+app.post("/api/google/logout", async (req, res) => {
+  const rt = GOOGLE_SECRET && unseal(readCookie(req, GCOOKIE) || "");
+  setRt(res, "", 0);
+  if (rt) fetch(`https://oauth2.googleapis.com/revoke?token=${encodeURIComponent(rt)}`, { method: "POST" }).catch(() => {});
+  res.json({ ok: true });
 });
 
 // ---------- saved solutions (Postgres, so they survive restarts and work from any device) ----------
