@@ -39,9 +39,48 @@ function extractJson(text) {
   return a >= 0 && b > a ? t.slice(a, b + 1) : t;
 }
 
+// Free models on OpenRouter that can read images, from OpenRouter's public model list (cached).
+// Used as backups when the "openrouter/free" router picks a model that fails.
+let freeVisionCache = { at: 0, ids: [] };
+const PREFERRED = [/gemini/i, /qwen.*vl|qwen3/i, /llama-4/i, /gemma-3/i, /mistral-small|pixtral/i];
+async function freeVisionModels() {
+  if (Date.now() - freeVisionCache.at < 30 * 60_000 && freeVisionCache.ids.length) return freeVisionCache.ids;
+  try {
+    const r = await fetch("https://openrouter.ai/api/v1/models", { signal: AbortSignal.timeout(10_000) });
+    const d = await r.json();
+    const ids = (d.data || [])
+      .filter(
+        (m) =>
+          /:free$/.test(m.id) &&
+          Number(m.pricing?.prompt ?? 1) === 0 &&
+          Number(m.pricing?.completion ?? 1) === 0 &&
+          (m.architecture?.input_modalities || []).includes("image")
+      )
+      .sort((x, y) => {
+        const rank = (m) => {
+          const i = PREFERRED.findIndex((re) => re.test(m.id));
+          return i < 0 ? PREFERRED.length : i;
+        };
+        return rank(x) - rank(y) || (y.context_length || 0) - (x.context_length || 0);
+      })
+      .map((m) => m.id);
+    if (ids.length) freeVisionCache = { at: Date.now(), ids };
+  } catch (e) {
+    console.warn("Could not load OpenRouter's model list:", e.message);
+  }
+  return freeVisionCache.ids;
+}
+
 async function recognizeWithOpenRouter({ image, mediaType, userText, key = OPENROUTER_KEY }) {
+  // First the chosen/free router, then up to 4 specific free vision models, within ~2.5 minutes.
+  const backups = (await freeVisionModels()).filter((m) => !OPENROUTER_MODELS.includes(m)).slice(0, 4);
+  const models = [...OPENROUTER_MODELS, ...backups].filter(isFreeModel);
+  const started = Date.now();
   let lastErr;
-  for (const model of OPENROUTER_MODELS.filter(isFreeModel)) {
+  const tried = [];
+  for (const model of models) {
+    if (Date.now() - started > 150_000) break;
+    tried.push(model);
     try {
       const r = await fetch("https://openrouter.ai/api/v1/chat/completions", {
         method: "POST",
@@ -68,14 +107,21 @@ async function recognizeWithOpenRouter({ image, mediaType, userText, key = OPENR
               ],
             },
           ],
-          response_format: { type: "json_object" },
+          // No response_format: many free providers reject it ("Provider returned error").
+          // The prompt asks for JSON only and extractJson() pulls it out of the reply.
           temperature: 0,
         }),
-        signal: AbortSignal.timeout(90_000),
+        signal: AbortSignal.timeout(75_000),
       });
       const data = await r.json().catch(() => ({}));
       if (!r.ok || data.error) {
-        const err = new Error(data.error?.message || `HTTP ${r.status}`);
+        const raw = data.error?.metadata?.raw;
+        const who = data.error?.metadata?.provider_name;
+        const err = new Error(
+          (data.error?.message || `HTTP ${r.status}`) +
+            (who ? ` [${who}]` : "") +
+            (raw ? `: ${String(typeof raw === "string" ? raw : JSON.stringify(raw)).slice(0, 200)}` : "")
+        );
         err.status = data.error?.code && Number(data.error.code) >= 400 ? Number(data.error.code) : r.status;
         throw err;
       }
@@ -85,12 +131,18 @@ async function recognizeWithOpenRouter({ image, mediaType, userText, key = OPENR
       if (!Array.isArray(parsed?.steps)) throw Object.assign(new Error("reply was not in the expected format"), { status: 502 });
       parsed.rotation ??= "0";
       parsed.notes ??= "";
+      if (model !== models[0]) console.log(`OpenRouter: read with backup model ${model}`);
       return parsed;
     } catch (err) {
+      if (err.name === "TimeoutError") err.status = 504;
+      if (err instanceof SyntaxError) err.status = 502;
       lastErr = err;
       if ([401, 402, 403].includes(err.status)) break; // key problem: another model won't help
       console.warn(`OpenRouter ${model} failed (${err.status ?? err.name}: ${err.message})`);
     }
+  }
+  if (lastErr && ![401, 402, 403].includes(lastErr.status)) {
+    lastErr.message = `tried ${tried.length} free model${tried.length > 1 ? "s" : ""}, last error: ${lastErr.message}`;
   }
   throw lastErr;
 }
@@ -259,9 +311,13 @@ function providerError(provider, error) {
     status === 429
       ? `${name} free limit reached — wait a minute and try again.`
       : status === 503
-        ? `${name}'s free models are busy right now — try again in a minute.`
-        : status === 400 || status === 401 || status === 403
-          ? `${name} rejected the request (check the API key): ${error.message}`
+        ? provider === "openrouter"
+        ? "OpenRouter's free models couldn't read this photo right now (several were tried). Try again in a minute, or pick Gemini in Settings."
+        : `${name}'s free models are busy right now — try again in a minute.`
+        : status === 401 || status === 403
+          ? `${name} rejected the API key: ${error.message}`
+          : status === 402
+            ? `${name} says this key has no credit for that model: ${error.message}`
           : `${name} error: ${error.message}`;
   return { status: status >= 400 && status < 600 ? status : 500, msg };
 }
@@ -302,6 +358,15 @@ app.post("/api/recognize", async (req, res) => {
       return res.json(result);
     } catch (error) {
       console.error(error);
+      // The app's owner (right password) still gets the server's Gemini key as a backup.
+      if (provider === "openrouter" && gemini && APP_PASSWORD && passwordOk(req)) {
+        try {
+          console.warn("Own OpenRouter key failed, falling back to the server's Gemini");
+          return res.json(await recognizeWithGemini(gemini, job));
+        } catch (e2) {
+          console.error(e2);
+        }
+      }
       const { status, msg } = providerError(provider, error);
       return res.status(status).json({ error: msg });
     }
