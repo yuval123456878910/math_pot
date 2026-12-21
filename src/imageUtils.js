@@ -56,3 +56,29 @@ export async function rotateImage(photo, degrees) {
   const dataUrl = canvas.toDataURL("image/jpeg", 0.9);
   return { dataUrl, base64: dataUrl.split(",")[1], mediaType: "image/jpeg" };
 }
+
+// Cut a figure out of the photo. box = [ymin, xmin, ymax, xmax] on a 0-1000 scale.
+export async function cropFigure(dataUrl, box, maxSide = 900) {
+  const img = new Image();
+  img.src = dataUrl;
+  await img.decode();
+  const W = img.naturalWidth;
+  const H = img.naturalHeight;
+  const pad = 15; // a little margin so labels at the edge aren't cut
+  const y0 = Math.max(0, ((box[0] - pad) / 1000) * H);
+  const x0 = Math.max(0, ((box[1] - pad) / 1000) * W);
+  const y1 = Math.min(H, ((box[2] + pad) / 1000) * H);
+  const x1 = Math.min(W, ((box[3] + pad) / 1000) * W);
+  const w = x1 - x0;
+  const h = y1 - y0;
+  if (w < 8 || h < 8) return null;
+  const scale = Math.min(1, maxSide / Math.max(w, h));
+  const c = document.createElement("canvas");
+  c.width = Math.round(w * scale);
+  c.height = Math.round(h * scale);
+  const ctx = c.getContext("2d");
+  ctx.fillStyle = "#fff";
+  ctx.fillRect(0, 0, c.width, c.height);
+  ctx.drawImage(img, x0, y0, w, h, 0, 0, c.width, c.height);
+  return c.toDataURL("image/jpeg", 0.88);
+}

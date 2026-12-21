@@ -116,11 +116,26 @@ Geometry:
 - Do not copy the writer's own row labels ("1)", "(1)", "1.") at the start of a line into latex; the app numbers the lines itself. References to them inside a reason ("(1,2,3)") stay as written.
 - Geometry notation: angle \\angle ABC (or \\sphericalangle ABC if written with that sign), triangle \\triangle ABC, congruent \\cong, similar \\sim, parallel \\parallel, perpendicular \\perp, segment \\overline{AB} only if the writer drew the bar, arc \\overset{\\frown}{AB}, degrees 90^\\circ, "therefore" \\therefore.
 - Transcribe EVERY row of a table, including the last row and rows whose statement is mostly words (e.g. "BD חוצה זווית ∢ADC" becomes "BD \\text{ חוצה זווית } \\angle ADC"). Never skip, merge or invent rows; the given / prove lines above a table are not extra rows.
-- Do not try to transcribe a drawn figure/sketch; only the written text and math. Mention a figure briefly in "notes" if there is one.
+Figures (graphs, geometry diagrams, sketches, number lines, coordinate plots, Venn/tree diagrams):
+- Do NOT try to redraw a figure in LaTeX. Instead output ONE step with kind "figure" where the figure appears in the reading order.
+- Its "box" is the figure's bounding box in the image as [ymin, xmin, ymax, xmax], integers 0–1000 relative to the image height/width. Make it tight around the drawing but include its labels (point names, axis labels, lengths, angle marks).
+- Its "latex" is a short caption in \\text{...} in the page's language, e.g. "\\text{משולש ABC, } AB = 5" or "\\text{Graph of } y = x^2 - 4". Write labeled values that matter in math.
+- Every step that is not a figure has box = [].
+
+Tables of data or values (not a proof table — see Geometry):
+- A table of values, a function table, a frequency table or a sign table is ONE step with kind "table" whose latex is a KaTeX array with borders, e.g. "\\begin{array}{|c|c|c|}\\hline x & 0 & 1 \\\\ \\hline y & 3 & 5 \\\\ \\hline \\end{array}". Keep every row and column; words go in \\text{...}.
+
+Questions and parts:
+- A page often has SEVERAL questions or exercises (numbered "1", "2.", "שאלה 3", "Ex. 4", "תרגיל 5") and parts ("a", "b", "(ii)", "א", "ב", "סעיף ג").
+- For every step set "question" to the label of the question it belongs to, written short as on the page without words like "שאלה"/"Question"/"Ex." (e.g. "1", "2", "3"), and "part" to its part label ("a", "ב", "ii"), or "" when there is none. If the page has a single unnumbered question, use "" for both.
+- Keep the question/part labels themselves out of "latex". The text of a question (its statement) is kind "given" in that question.
+- Order steps question by question, part by part, as on the page.
 
 Output for each step:
 - latex: KaTeX-compatible LaTeX for that one line, no surrounding $ or \\[ \\]. Do not use \\begin{align}; one line per step. You may use \\text, \\frac, \\sqrt, \\cdot, \\Rightarrow, matrices via \\begin{pmatrix}, cases via \\begin{cases}.
-- kind: "given" (problem statement / data), "step" (any written line of work, including the last one), or "side" (side calculation).
+- kind: "given" (problem statement / data), "step" (any written line of work, including the last one), "side" (side calculation), "figure" (a drawing; see Figures) or "table" (a table of data; see Tables).
+- question / part: the question number and part label this step belongs to (see Questions and parts); "" if none.
+- box: the figure's [ymin, xmin, ymax, xmax] (0–1000) for kind "figure"; [] for every other step.
 - reason: the reason/justification the WRITER wrote for this step (reasons column of a proof table, or written beside the line), verbatim; empty string if the writer wrote none. Never invent a reason here.
 - "reason" and "explanation" are plain TEXT, not LaTeX: never use \\text{} in them, and do not copy the writer's "/" separator. Any math in them (symbols, variables, angles, equations, formulas like (a+b)^2) must be wrapped in $...$ as KaTeX inline math, e.g. "מעלה בריבוע", "$(a+b)^2 = a^2+2ab+b^2$", "$-x-x-3$", "$x = \\frac{49}{5}$ נפסל", "לפי $\\angle A = \\angle B$ (1)", "Divide both sides by $2$".
 - explanation: one short sentence explaining what was done in this step (e.g. "Subtract 3 from both sides"). Write it in the same language as the text on the page; English if the page has no words.
@@ -146,10 +161,17 @@ const SCHEMA = {
       items: {
         type: "object",
         additionalProperties: false,
-        required: ["latex", "kind", "reason", "explanation", "warning"],
+        required: ["latex", "kind", "question", "part", "box", "reason", "explanation", "warning"],
         properties: {
           latex: { type: "string" },
-          kind: { type: "string", enum: ["given", "step", "side"] },
+          kind: { type: "string", enum: ["given", "step", "side", "figure", "table"] },
+          question: { type: "string", description: "Question number this step belongs to, e.g. \"1\"; empty if the page has one question" },
+          part: { type: "string", description: "Part label within the question, e.g. \"a\" or \"ב\"; empty if none" },
+          box: {
+            type: "array",
+            items: { type: "integer" },
+            description: "Figure bounding box [ymin, xmin, ymax, xmax] on a 0-1000 scale; [] unless kind is figure",
+          },
           reason: { type: "string" },
           explanation: { type: "string" },
           warning: { type: "string" },
@@ -167,6 +189,13 @@ const BROKEN_ESCAPES = { "\t": "\\t", "\f": "\\f", "\n": "\\n", "\r": "\\r", "\b
 function repairResult(result) {
   for (const step of result?.steps ?? []) {
     if (typeof step.latex === "string") step.latex = step.latex.replace(/[\t\f\n\r\b]/g, (c) => BROKEN_ESCAPES[c]);
+    step.question = String(step.question ?? "").trim().slice(0, 20);
+    step.part = String(step.part ?? "").trim().slice(0, 20);
+    // keep a figure box only if it is 4 sane numbers on the 0-1000 scale
+    const b = Array.isArray(step.box) ? step.box.map(Number) : [];
+    step.box =
+      b.length === 4 && b.every((v) => Number.isFinite(v) && v >= 0 && v <= 1000) && b[2] > b[0] && b[3] > b[1] ? b : [];
+    if (step.kind === "figure" && !step.box.length) step.kind = "given"; // no usable box: keep just the caption
   }
   return result;
 }

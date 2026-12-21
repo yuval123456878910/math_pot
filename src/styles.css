@@ -378,3 +378,26 @@ textarea { resize: vertical; }
 .set-field { align-items: flex-start; }
 .set-field .set-ico { margin-top: 2px; }
 .sidebar .set-text strong { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* ---------- questions, figures, tables ---------- */
+.group-head { list-style: none; display: flex; align-items: baseline; gap: 6px; margin: 14px 2px 4px; }
+.group-head:first-child { margin-top: 2px; }
+.group-head .q-label { font-weight: 800; font-size: 1rem; color: var(--navy-900); padding: 3px 10px; border-radius: 8px; background: var(--blue-100); }
+.group-head .p-label { font-weight: 700; font-size: .9rem; color: var(--blue-700); }
+.group-head.p { margin-top: 8px; }
+.group-head.export { margin: 16px 0 6px; }
+.group-head.export:first-child { margin-top: 0; }
+.step-figure { margin: 8px 0 2px; }
+.step-figure img { display: block; max-width: 100%; max-height: 320px; border-radius: 10px; border: 1px solid var(--border); background: #fff; }
+.mini-field { display: inline-flex; align-items: center; gap: 4px; font-size: .8rem; color: var(--muted); }
+.mini-field input { width: 46px; padding: 5px 6px; border: 1px solid var(--border); border-radius: 8px; font: inherit; text-align: center; }
+.badge-figure { background: #f3e8ff; color: #6b21a8; }
+.badge-table { background: #e0f2fe; color: #075985; }
+.export-figure { margin: 4px 0 6px; }
+.export-figure img, .cell-figure img { display: block; max-width: 100%; max-height: 360px; border-radius: 8px; }
+.cell-figure { padding: 8px 0; }
+.figure-cap { margin-top: 4px; font-size: .9em; opacity: .85; }
+.export-step.kind-figure { list-style: none; }
+.katex .arraycolsep { } /* arrays render with KaTeX's own borders */
+.theme-dark .group-head .q-label { background: rgba(255, 255, 255, 0.12); color: #fff; }
+.theme-dark .group-head .p-label { color: #9fdcf0; }

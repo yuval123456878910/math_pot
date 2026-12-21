@@ -3,7 +3,7 @@ import { useState } from "react";
 import Tex from "./Tex.jsx";
 import RichText, { splitMath } from "./RichText.jsx";
 
-const KIND_LABEL = { given: "Given", step: "Step", side: "Side calc" };
+const KIND_LABEL = { given: "Given", step: "Step", side: "Side calc", figure: "Figure", table: "Table" };
 
 export default function StepRow({ step, index, number, total, onChange, onMove, onDelete }) {
   const [editing, setEditing] = useState(false);
@@ -22,6 +22,12 @@ export default function StepRow({ step, index, number, total, onChange, onMove, 
           <span className={`badge badge-${step.kind}`}>{KIND_LABEL[step.kind]}</span>
         </div>
 
+        {step.image && (
+          <div className="step-figure">
+            <img src={step.image} alt="Figure from the photo" />
+          </div>
+        )}
+
         {step.warning && <div className="warning"><AlertTriangle size={15} /> {step.warning}</div>}
 
         {editing && (
@@ -36,6 +42,19 @@ export default function StepRow({ step, index, number, total, onChange, onMove, 
               autoFocus
             />
             <div className="edit-row">
+              <label className="mini-field">
+                Question
+                <input dir="auto" value={step.question || ""} onChange={(e) => set({ question: e.target.value })} placeholder="–" />
+              </label>
+              <label className="mini-field">
+                Part
+                <input dir="auto" value={step.part || ""} onChange={(e) => set({ part: e.target.value })} placeholder="–" />
+              </label>
+              {step.image && (
+                <button className="btn small ghost" onClick={() => set({ image: null, kind: step.kind === "figure" ? "given" : step.kind })}>
+                  Remove picture
+                </button>
+              )}
               <select value={step.kind} onChange={(e) => set({ kind: e.target.value })}>
                 {Object.entries(KIND_LABEL).map(([k, v]) => (
                   <option key={k} value={k}>{v}</option>

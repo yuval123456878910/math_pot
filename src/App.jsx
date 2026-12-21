@@ -3,8 +3,9 @@ import { toBlob } from "html-to-image";
 import Camera from "./Camera.jsx";
 import StepRow from "./StepRow.jsx";
 import ExportCard from "./ExportCard.jsx";
-import { prepareImage, rotateImage } from "./imageUtils.js";
-import { lineNumbers } from "./numbering.js";
+import { prepareImage, rotateImage, cropFigure } from "./imageUtils.js";
+import { groupHeader, lineNumbers } from "./numbering.js";
+import GroupHeader from "./GroupHeader.jsx";
 import Settings, { loadSettings, authHeaders } from "./Settings.jsx";
 import Saves, { makeThumb } from "./Saves.jsx";
 import { getStore } from "./storage.js";
@@ -135,18 +136,24 @@ export default function App() {
       setTitle("");
       setSaveId(null); // a new reading is a new save
       setNotes(data.notes || "");
-      const next = (data.steps || []).map((s) => ({
-        id: uid(),
-        latex: s.latex,
-        kind: s.kind,
-        warning: s.warning,
-        suggestion: s.explanation,
-        // A reason the writer wrote (e.g. the reasons column of a geometry proof table) is kept as-is.
-        explanation: s.reason || "",
-      }));
+      const next = await Promise.all(
+        (data.steps || []).map(async (s) => ({
+          id: uid(),
+          latex: s.latex,
+          kind: s.kind,
+          question: s.question || "",
+          part: s.part || "",
+          // A drawn figure is cut out of the photo and shown as a picture.
+          image: s.kind === "figure" && s.box?.length === 4 ? await cropFigure(current.dataUrl, s.box).catch(() => null) : null,
+          warning: s.warning,
+          suggestion: s.explanation,
+          // A reason the writer wrote (e.g. the reasons column of a geometry proof table) is kept as-is.
+          explanation: s.reason || "",
+        }))
+      );
       setSteps(next);
       // A proof table on the page → show it as a table.
-      if (next.filter((s) => s.explanation).length >= 2) {
+      if (next.filter((s) => s.explanation && s.kind !== "figure" && s.kind !== "table").length >= 2) {
         setOpts((o) => ({ ...o, showExplanations: true, explStyle: "table" }));
       }
       if (!data.steps?.length) setError(data.notes || "No math found in this photo.");
@@ -166,7 +173,13 @@ export default function App() {
     });
   const deleteStep = (i) => setSteps((s) => s.filter((_, j) => j !== i));
   const addStep = () =>
-    setSteps((s) => [...s, { id: uid(), latex: "", kind: "step", warning: "", suggestion: "", explanation: "" }]);
+    setSteps((s) => {
+      const last = s[s.length - 1];
+      return [
+        ...s,
+        { id: uid(), latex: "", kind: "step", question: last?.question || "", part: last?.part || "", warning: "", suggestion: "", explanation: "" },
+      ];
+    });
   const fillSuggestions = () =>
     setSteps((s) => s.map((x) => ({ ...x, explanation: x.explanation || x.suggestion || "" })));
 
@@ -440,7 +453,8 @@ export default function App() {
               />
               {notes && <div className="notes"><Info size={15} /> {notes}</div>}
               <ol className="steps">
-                {steps.map((s, i) => (
+                {steps.map((s, i) => [
+                  groupHeader(steps, i) && <GroupHeader key={`h-${s.id}`} head={groupHeader(steps, i)} />,
                   <StepRow
                     key={s.id}
                     step={s}
@@ -450,8 +464,8 @@ export default function App() {
                     onChange={(n) => updateStep(i, n)}
                     onMove={(d) => moveStep(i, d)}
                     onDelete={() => deleteStep(i)}
-                  />
-                ))}
+                  />,
+                ])}
               </ol>
             </>
           )}
@@ -531,3 +545,4 @@ function Toggle({ label, checked, onChange, disabled }) {
     </label>
   );
 }
+
