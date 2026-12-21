@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { Check, Database, Eye, EyeOff } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Bot, Check, Database, Eye, EyeOff, KeyRound, Lock, Route, Sparkles, X } from "lucide-react";
 import { GoogleDriveIcon } from "./Saves.jsx";
 import { driveRemembered, driveSignOut } from "./storage.js";
 
@@ -18,8 +18,9 @@ export const authHeaders = (s) => (s.password ? { "X-App-Password": s.password }
 
 export default function Settings({ settings, onChange, config }) {
   const [, refresh] = useState(0);
-  const [pwState, setPwState] = useState(""); // "", "ok", "bad"
+  const [pwState, setPwState] = useState(""); // "", "checking", "ok", "bad"
   const [showKey, setShowKey] = useState(false);
+  const pwTimer = useRef(null);
 
   const set = (k, v) => {
     const next = { ...settings, [k]: v };
@@ -29,97 +30,155 @@ export default function Settings({ settings, onChange, config }) {
     } catch {
       /* private mode */
     }
-    if (k === "password") setPwState("");
   };
 
-  async function checkPassword() {
-    const r = await fetch("/api/check-password", { method: "POST", headers: authHeaders(settings) });
-    const d = await r.json().catch(() => ({}));
-    setPwState(d.ok ? "ok" : "bad");
+  // Check the password by itself shortly after typing stops (no "Check" button needed).
+  async function checkPassword(pw) {
+    if (!pw) return setPwState("");
+    setPwState("checking");
+    try {
+      const r = await fetch("/api/check-password", { method: "POST", headers: authHeaders({ password: pw }) });
+      const d = await r.json().catch(() => ({}));
+      setPwState(d.ok ? "ok" : "bad");
+    } catch {
+      setPwState("");
+    }
   }
+  useEffect(() => {
+    if (config?.passwordRequired && settings.password) checkPassword(settings.password);
+  }, [config?.passwordRequired]);
+  const onPassword = (v) => {
+    set("password", v);
+    clearTimeout(pwTimer.current);
+    pwTimer.current = setTimeout(() => checkPassword(v), 500);
+  };
 
   const has = config?.providers ?? {};
-  const choices = [
-    ["auto", "Auto", "OpenRouter first, then Gemini"],
-    ["openrouter", "OpenRouter", has.openrouter ? "free models" : "no server key yet"],
-    ["gemini", "Gemini", has.gemini ? "Google free tier" : "no server key yet"],
+  const ai = [
+    { k: "auto", icon: <Sparkles size={18} />, tone: "violet", title: "Automatic", sub: "OpenRouter, then Gemini", ready: has.openrouter || has.gemini },
+    { k: "openrouter", icon: <Route size={18} />, tone: "teal", title: "OpenRouter", sub: "Free models only", ready: has.openrouter },
+    { k: "gemini", icon: <Bot size={18} />, tone: "blue", title: "Gemini", sub: "Google's free tier", ready: has.gemini },
   ];
+  const places = [
+    { k: "server", icon: <Database size={18} />, tone: "green", title: "App database", sub: "Supabase · password", ready: config?.storage },
+    { k: "gdrive", icon: <GoogleDriveIcon size={18} />, tone: "white", title: "Google Drive", sub: "Your own Drive", ready: Boolean(config?.googleClientId) },
+  ];
+  const saveTo = settings.saveTo === "gdrive" ? "gdrive" : "server";
+  const driveOn = saveTo === "gdrive" && driveRemembered();
+
+  const Row = ({ item, selected, onPick }) => (
+    <button className={`set-row ${selected ? "on" : ""}`} onClick={onPick} role="radio" aria-checked={selected}>
+      <span className={`set-ico ${item.tone}`}>{item.icon}</span>
+      <span className="set-text">
+        <strong>{item.title}</strong>
+        <span>{item.ready ? item.sub : "Not set up yet"}</span>
+      </span>
+      <span className={`set-radio ${selected ? "on" : ""}`}>{selected && <Check size={14} strokeWidth={3} />}</span>
+    </button>
+  );
 
   return (
-    <div className="side-section">
-
-      <label className="field-label">AI that reads the photo</label>
-      <div className="choice-list">
-        {choices.map(([k, label, sub]) => (
-          <button key={k} className={`choice ${settings.provider === k ? "on" : ""}`} onClick={() => set("provider", k)}>
-            <strong>{label}</strong>
-            <span>{sub}</span>
-          </button>
-        ))}
+    <div className="side-section settings">
+      <div className="set-group">
+        <h3 className="set-head">AI model</h3>
+        <div className="set-card" role="radiogroup" aria-label="AI model">
+          {ai.map((it) => (
+            <Row key={it.k} item={it} selected={settings.provider === it.k} onPick={() => set("provider", it.k)} />
+          ))}
+        </div>
       </div>
 
-      <label className="field-label">Where to keep saved solutions</label>
-      <div className="choice-list">
-        <button className={`choice ${settings.saveTo !== "gdrive" ? "on" : ""}`} onClick={() => set("saveTo", "server")}>
-          <strong><Database size={16} /> App database</strong>
-          <span>{config?.storage ? "Supabase, needs the app password" : "not connected yet"}</span>
-        </button>
-        <button className={`choice ${settings.saveTo === "gdrive" ? "on" : ""}`} onClick={() => set("saveTo", "gdrive")}>
-          <strong><GoogleDriveIcon size={16} /> Google Drive</strong>
-          <span>{config?.googleClientId ? "your own Drive, no password needed" : "not set up on the server yet"}</span>
-        </button>
+      <div className="set-group">
+        <h3 className="set-head">Save to</h3>
+        <div className="set-card" role="radiogroup" aria-label="Save to">
+          {places.map((it) => (
+            <Row key={it.k} item={it} selected={saveTo === it.k} onPick={() => set("saveTo", it.k)} />
+          ))}
+          {driveOn && (
+            <div className="set-row static">
+              <span className="set-text">
+                <span className="chip ok"><span className="dot" /> Connected to Google</span>
+              </span>
+              <button
+                className="link-btn danger"
+                onClick={() => {
+                  driveSignOut();
+                  refresh((n) => n + 1);
+                }}
+              >
+                Disconnect
+              </button>
+            </div>
+          )}
+        </div>
       </div>
-      {settings.saveTo === "gdrive" && driveRemembered() && (
-        <button
-          className="btn small ghost"
-          onClick={() => {
-            driveSignOut();
-            refresh((n) => n + 1);
-          }}
-        >
-          Disconnect Google Drive
-        </button>
-      )}
 
-      {config?.passwordRequired && (
-        <>
-          <label className="field-label">App password (lets you use the app's own AI keys and your saves)</label>
-          <div className="inline-row">
-            <input
-              className="text-input"
-              type="password"
-              autoComplete="current-password"
-              value={settings.password}
-              onChange={(e) => set("password", e.target.value)}
-              placeholder="Password"
-            />
-            <button className="btn small" onClick={checkPassword} disabled={!settings.password}>Check</button>
-          </div>
-          {pwState === "ok" && <p className="ok small"><Check size={14} /> Password is correct. It is remembered on this device.</p>}
-          {pwState === "bad" && <p className="error small">Wrong password.</p>}
-        </>
-      )}
-      {config && !config.passwordRequired && (
-        <p className="muted small">
-          No app password is set on the server, so anyone with the link can use its AI keys. Set APP_PASSWORD on Render to lock it.
+      <div className="set-group">
+        <h3 className="set-head">Access</h3>
+        <div className="set-card">
+          {config?.passwordRequired ? (
+            <label className="set-field">
+              <span className="set-ico slate"><Lock size={17} /></span>
+              <span className="set-text">
+                <strong>App password</strong>
+                <span className="field-wrap">
+                  <input
+                    type="password"
+                    autoComplete="current-password"
+                    value={settings.password}
+                    onChange={(e) => onPassword(e.target.value)}
+                    placeholder="Enter password"
+                  />
+                  {pwState === "ok" && <span className="chip ok"><Check size={12} strokeWidth={3} /> Correct</span>}
+                  {pwState === "bad" && <span className="chip bad"><X size={12} strokeWidth={3} /> Wrong</span>}
+                  {pwState === "checking" && <span className="spinner tiny" />}
+                </span>
+              </span>
+            </label>
+          ) : (
+            config && (
+              <div className="set-row static">
+                <span className="set-ico amber"><Lock size={17} /></span>
+                <span className="set-text">
+                  <strong>No app password</strong>
+                  <span>Anyone with the link can use the app's AI keys. Add APP_PASSWORD on Render to lock it.</span>
+                </span>
+              </div>
+            )
+          )}
+          <label className="set-field">
+            <span className="set-ico slate"><KeyRound size={17} /></span>
+            <span className="set-text">
+              <strong>Your own API key <em>optional</em></strong>
+              <span className="field-wrap">
+                <input
+                  type={showKey ? "text" : "password"}
+                  autoComplete="off"
+                  spellCheck={false}
+                  value={settings.userKey}
+                  onChange={(e) => set("userKey", e.target.value.trim())}
+                  placeholder="sk-or-…  or  AIza…"
+                />
+                <button
+                  type="button"
+                  className="eye"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    setShowKey((v) => !v);
+                  }}
+                  title={showKey ? "Hide key" : "Show key"}
+                >
+                  {showKey ? <EyeOff size={16} /> : <Eye size={16} />}
+                </button>
+              </span>
+            </span>
+          </label>
+        </div>
+        <p className="set-foot">
+          {config?.passwordRequired ? "The password unlocks the app's AI keys and your saves. " : ""}
+          Your own key replaces the app's keys and stays in this browser.
         </p>
-      )}
-
-      <label className="field-label">Your own API key (optional — used instead of the app's keys, no password needed)</label>
-      <div className="inline-row">
-        <input
-          className="text-input"
-          type={showKey ? "text" : "password"}
-          autoComplete="off"
-          value={settings.userKey}
-          onChange={(e) => set("userKey", e.target.value)}
-          placeholder="sk-or-… (OpenRouter) or AIza… (Gemini)"
-        />
-        <button className="btn small ghost" onClick={() => setShowKey((v) => !v)} title={showKey ? "Hide" : "Show"}>
-          {showKey ? <EyeOff size={16} /> : <Eye size={16} />}
-        </button>
       </div>
-      <p className="muted small">Kept only in this browser and sent straight to that AI for each photo.</p>
     </div>
   );
 }
