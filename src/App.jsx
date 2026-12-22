@@ -158,6 +158,7 @@ export default function App() {
         setOpts((o) => ({ ...o, showExplanations: true, explStyle: "table" }));
       }
       if (!data.steps?.length) setError(data.notes || "No math found in this photo.");
+      else if (data.usedFallback === "gemini") setToast("OpenRouter's free models were busy, so Gemini read this photo");
     } catch (e) {
       setError(e.message);
     } finally {

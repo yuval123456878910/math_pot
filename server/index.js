@@ -85,7 +85,10 @@ async function recognizeWithOpenRouter({ image, mediaType, userText, key = OPENR
   const started = Date.now();
   let lastErr;
   const tried = [];
-  for (const model of models) {
+  const queue = [...models];
+  const retried = new Set();
+  while (queue.length) {
+    const model = queue.shift();
     if (Date.now() - started > 150_000) break;
     tried.push(model);
     try {
@@ -146,10 +149,16 @@ async function recognizeWithOpenRouter({ image, mediaType, userText, key = OPENR
       lastErr = err;
       if ([401, 402, 403].includes(err.status)) break; // key problem: another model won't help
       console.warn(`OpenRouter ${model} failed (${err.status ?? err.name}: ${err.message})`);
+      // "rate-limited upstream, retry shortly": give that model one more go at the end of the line
+      if (err.status === 429 && !retried.has(model) && model !== "openrouter/free") {
+        retried.add(model);
+        queue.push(model);
+        await new Promise((r) => setTimeout(r, 2500));
+      }
     }
   }
   if (lastErr && ![401, 402, 403].includes(lastErr.status)) {
-    lastErr.message = `tried ${tried.length} free model${tried.length > 1 ? "s" : ""}, last error: ${lastErr.message}`;
+    lastErr.message = `tried ${new Set(tried).size} free model${new Set(tried).size > 1 ? "s" : ""}, last error: ${lastErr.message}`;
   }
   throw lastErr;
 }
@@ -384,9 +393,11 @@ app.post("/api/recognize", async (req, res) => {
     } catch (error) {
       console.error(error);
       // The app's owner (right password) still gets the server's Gemini key as a backup.
-      if (provider === "openrouter" && gemini && APP_PASSWORD && passwordOk(req)) {
+      // (No APP_PASSWORD set = the app is open, so the server's Gemini may be used.)
+      if (provider === "openrouter" && gemini && passwordOk(req) && ![401, 402, 403].includes(error.status)) {
         try {
-          console.warn("Own OpenRouter key failed, falling back to the server's Gemini");
+          console.warn("All free OpenRouter models failed, falling back to the server's Gemini");
+          return res.json({ ...(await recognizeWithGemini(gemini, job)), usedFallback: "gemini" });
           return res.json(await recognizeWithGemini(gemini, job));
         } catch (e2) {
           console.error(e2);
@@ -404,7 +415,7 @@ app.post("/api/recognize", async (req, res) => {
 
   // Server keys. "auto" = OpenRouter, then Gemini, then Claude.
   const order =
-    provider === "openrouter" ? ["openrouter"] : provider === "gemini" ? ["gemini"] : ["openrouter", "gemini", "claude"];
+    provider === "openrouter" ? ["openrouter", "gemini"] : provider === "gemini" ? ["gemini"] : ["openrouter", "gemini", "claude"];
   const available = order.filter((p) => (p === "openrouter" ? OPENROUTER_KEY : p === "gemini" ? gemini : true));
   if (!available.length) {
     return res.status(400).json({ error: `No ${provider === "gemini" ? "Gemini" : "OpenRouter"} key is set on the server. Pick another AI in Settings.` });
@@ -413,7 +424,9 @@ app.post("/api/recognize", async (req, res) => {
   for (const [i, p] of available.entries()) {
     if (p === "claude") break;
     try {
-      return res.json(p === "openrouter" ? await recognizeWithOpenRouter({ ...job, model: orModel }) : await recognizeWithGemini(gemini, job));
+      if (p === "openrouter") return res.json(await recognizeWithOpenRouter({ ...job, model: orModel }));
+      const result = await recognizeWithGemini(gemini, job);
+      return res.json(provider === "openrouter" ? { ...result, usedFallback: "gemini" } : result);
     } catch (error) {
       console.error(error);
       const next = available[i + 1];
