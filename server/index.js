@@ -41,14 +41,14 @@ function extractJson(text) {
 
 // Free models on OpenRouter that can read images, from OpenRouter's public model list (cached).
 // Used as backups when the "openrouter/free" router picks a model that fails.
-let freeVisionCache = { at: 0, ids: [] };
+let freeVisionCache = { at: 0, ids: [], models: [] };
 const PREFERRED = [/gemini/i, /qwen.*vl|qwen3/i, /llama-4/i, /gemma-3/i, /mistral-small|pixtral/i];
 async function freeVisionModels() {
   if (Date.now() - freeVisionCache.at < 30 * 60_000 && freeVisionCache.ids.length) return freeVisionCache.ids;
   try {
     const r = await fetch("https://openrouter.ai/api/v1/models", { signal: AbortSignal.timeout(10_000) });
     const d = await r.json();
-    const ids = (d.data || [])
+    const list = (d.data || [])
       .filter(
         (m) =>
           /:free$/.test(m.id) &&
@@ -62,19 +62,26 @@ async function freeVisionModels() {
           return i < 0 ? PREFERRED.length : i;
         };
         return rank(x) - rank(y) || (y.context_length || 0) - (x.context_length || 0);
-      })
-      .map((m) => m.id);
-    if (ids.length) freeVisionCache = { at: Date.now(), ids };
+      });
+    const ids = list.map((m) => m.id);
+    const models = list.map((m) => ({
+      id: m.id,
+      name: String(m.name || m.id).replace(/\s*\(free\)\s*$/i, ""),
+      context: m.context_length || 0,
+    }));
+    if (ids.length) freeVisionCache = { at: Date.now(), ids, models };
   } catch (e) {
     console.warn("Could not load OpenRouter's model list:", e.message);
   }
   return freeVisionCache.ids;
 }
 
-async function recognizeWithOpenRouter({ image, mediaType, userText, key = OPENROUTER_KEY }) {
-  // First the chosen/free router, then up to 4 specific free vision models, within ~2.5 minutes.
-  const backups = (await freeVisionModels()).filter((m) => !OPENROUTER_MODELS.includes(m)).slice(0, 4);
-  const models = [...OPENROUTER_MODELS, ...backups].filter(isFreeModel);
+async function recognizeWithOpenRouter({ image, mediaType, userText, key = OPENROUTER_KEY, model: picked = "" }) {
+  // The model picked in Settings first (free ones only), then the free router,
+  // then up to 4 other free vision models, within ~2.5 minutes.
+  const first = isFreeModel(picked) ? [picked] : [];
+  const backups = (await freeVisionModels()).filter((m) => !OPENROUTER_MODELS.includes(m) && m !== picked).slice(0, 4);
+  const models = [...new Set([...first, ...OPENROUTER_MODELS, ...backups])].filter(isFreeModel);
   const started = Date.now();
   let lastErr;
   const tried = [];
@@ -332,6 +339,12 @@ app.get("/api/config", (_req, res) =>
   })
 );
 
+// Free OpenRouter models that can read images, for the picker in Settings.
+app.get("/api/openrouter/models", async (_req, res) => {
+  await freeVisionModels();
+  res.json(freeVisionCache.models);
+});
+
 app.post("/api/check-password", (req, res) => res.json({ ok: passwordOk(req) }));
 
 app.post("/api/recognize", async (req, res) => {
@@ -341,6 +354,7 @@ app.post("/api/recognize", async (req, res) => {
   }
   let provider = ["openrouter", "gemini"].includes(req.body.provider) ? req.body.provider : "auto";
   const userKey = String(req.body.userKey ?? "").trim();
+  const orModel = isFreeModel(String(req.body.model ?? "")) ? String(req.body.model) : ""; // free models only
 
   const userText =
     "Transcribe this handwritten solution into itemized LaTeX steps." +
@@ -354,7 +368,7 @@ app.post("/api/recognize", async (req, res) => {
       const result =
         provider === "gemini"
           ? await recognizeWithGemini(new GoogleGenAI({ apiKey: userKey }), job)
-          : await recognizeWithOpenRouter({ ...job, key: userKey });
+          : await recognizeWithOpenRouter({ ...job, key: userKey, model: orModel });
       return res.json(result);
     } catch (error) {
       console.error(error);
@@ -387,7 +401,7 @@ app.post("/api/recognize", async (req, res) => {
   for (const [i, p] of available.entries()) {
     if (p === "claude") break;
     try {
-      return res.json(p === "openrouter" ? await recognizeWithOpenRouter(job) : await recognizeWithGemini(gemini, job));
+      return res.json(p === "openrouter" ? await recognizeWithOpenRouter({ ...job, model: orModel }) : await recognizeWithGemini(gemini, job));
     } catch (error) {
       console.error(error);
       const next = available[i + 1];

@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from "react";
-import { Bot, Check, Database, Eye, EyeOff, KeyRound, Lock, Route, Sparkles, X } from "lucide-react";
+import { Bot, Check, ChevronDown, Cpu, Database, Eye, EyeOff, KeyRound, Lock, Route, Sparkles, X } from "lucide-react";
 import { GoogleDriveIcon } from "./Saves.jsx";
 import { driveRemembered, driveSignOut } from "./storage.js";
 
 const KEY = "photo-math-latex:settings";
-const DEFAULTS = { provider: "auto", password: "", userKey: "", saveTo: "server" };
+const DEFAULTS = { provider: "auto", password: "", userKey: "", saveTo: "server", orModel: "" };
 
 export function loadSettings() {
   try {
@@ -21,6 +21,16 @@ export default function Settings({ settings, onChange, config }) {
   const [pwState, setPwState] = useState(""); // "", "checking", "ok", "bad"
   const [showKey, setShowKey] = useState(false);
   const pwTimer = useRef(null);
+  const [orModels, setOrModels] = useState(null); // free OpenRouter vision models
+
+  const usesOpenRouter = settings.provider === "openrouter" || settings.provider === "auto";
+  useEffect(() => {
+    if (!usesOpenRouter || orModels) return;
+    fetch("/api/openrouter/models")
+      .then((r) => r.json())
+      .then((list) => setOrModels(Array.isArray(list) ? list : []))
+      .catch(() => setOrModels([]));
+  }, [usesOpenRouter]);
 
   const set = (k, v) => {
     const next = { ...settings, [k]: v };
@@ -87,6 +97,43 @@ export default function Settings({ settings, onChange, config }) {
           ))}
         </div>
       </div>
+
+      {usesOpenRouter && (
+        <div className="set-group">
+          <h3 className="set-head">OpenRouter model</h3>
+          <div className="set-card">
+            <label className="set-field">
+              <span className="set-ico teal"><Cpu size={17} /></span>
+              <span className="set-text">
+                <strong>Free model <em>can read photos</em></strong>
+                <span className="field-wrap select-wrap">
+                  <select
+                    value={settings.orModel}
+                    onChange={(e) => set("orModel", e.target.value)}
+                    disabled={orModels === null}
+                  >
+                    <option value="">Automatic (best free model)</option>
+                    {settings.orModel && orModels && !orModels.some((m) => m.id === settings.orModel) && (
+                      <option value={settings.orModel}>{settings.orModel} (no longer listed)</option>
+                    )}
+                    {(orModels || []).map((m) => (
+                      <option key={m.id} value={m.id}>{m.name}</option>
+                    ))}
+                  </select>
+                  <ChevronDown size={16} className="select-caret" />
+                </span>
+              </span>
+            </label>
+          </div>
+          <p className="set-foot">
+            {orModels === null
+              ? "Loading free models…"
+              : orModels.length
+                ? `${orModels.length} free models. If the one you pick is busy, the app tries other free models.`
+                : "Couldn't load the list right now; Automatic still works."}
+          </p>
+        </div>
+      )}
 
       <div className="set-group">
         <h3 className="set-head">Save to</h3>

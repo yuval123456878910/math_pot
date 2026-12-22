@@ -118,6 +118,7 @@ export default function App() {
             hint,
             provider: settings.provider,
             userKey: settings.userKey,
+            model: settings.orModel || "",
           }),
         });
         const data = await res.json().catch(() => ({}));
