@@ -404,3 +404,5 @@ textarea { resize: vertical; }
 .select-wrap { position: relative; padding-right: 4px; }
 .select-wrap select { flex: 1; min-width: 0; appearance: none; -webkit-appearance: none; border: 0; outline: 0; background: transparent; padding: 9px 22px 9px 0; font: inherit; font-size: .92rem; color: var(--text); cursor: pointer; }
 .select-wrap .select-caret { position: absolute; right: 8px; pointer-events: none; color: var(--muted); }
+.chip.warn { background: #fff4e0; color: #9a5b00; }
+.set-foot.warn { color: #9a5b00; }

@@ -311,9 +311,17 @@ async function recognizeWithGemini(gem, { image, mediaType, userText }) {
   return parseModelJson(response.text);
 }
 
-function providerError(provider, error) {
-  const status = error.status ?? 500;
+function providerError(provider, error, whose = "the server's key") {
+  let status = error.status ?? 500;
   const name = provider === "openrouter" ? "OpenRouter" : "Gemini";
+  // Gemini reports a bad key as 400 API_KEY_INVALID
+  if (/API_KEY_INVALID|API key not valid/i.test(error.message || "")) {
+    const fix =
+      whose === "your own key"
+        ? "Check the key in Settings → Your own API key (a Gemini key starts with AIza)."
+        : `The ${provider === "gemini" ? "GEMINI_API_KEY" : "OPENROUTER_API_KEY"} set on Render is wrong or was deleted — make a new one and update it there.`;
+    return { status: 401, msg: `${name} says ${whose} isn't valid. ${fix}` };
+  }
   const msg =
     status === 429
       ? `${name} free limit reached — wait a minute and try again.`
@@ -362,8 +370,11 @@ app.post("/api/recognize", async (req, res) => {
   const job = { image, mediaType, userText };
 
   // A visitor's own key: always allowed, and never touches the server's keys.
-  if (userKey) {
-    if (provider === "auto") provider = userKey.startsWith("AIza") ? "gemini" : "openrouter";
+  // It is only used for the service it belongs to (Gemini keys start with "AIza"),
+  // so an OpenRouter key is never sent to Gemini or the other way round.
+  const keyKind = !userKey ? "" : userKey.startsWith("AIza") ? "gemini" : "openrouter";
+  if (keyKind && (provider === "auto" || provider === keyKind)) {
+    provider = keyKind;
     try {
       const result =
         provider === "gemini"
@@ -381,10 +392,11 @@ app.post("/api/recognize", async (req, res) => {
           console.error(e2);
         }
       }
-      const { status, msg } = providerError(provider, error);
+      const { status, msg } = providerError(provider, error, "your own key");
       return res.status(status).json({ error: msg });
     }
   }
+  // (An own key for the other service is ignored here: the server's key is used, which needs the password.)
 
   if (!passwordOk(req)) {
     return res.status(401).json({ error: "Enter the app password in Settings, or add your own API key there." });

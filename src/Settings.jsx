@@ -24,6 +24,8 @@ export default function Settings({ settings, onChange, config }) {
   const [orModels, setOrModels] = useState(null); // free OpenRouter vision models
 
   const usesOpenRouter = settings.provider === "openrouter" || settings.provider === "auto";
+  const keyKind = !settings.userKey ? "" : settings.userKey.startsWith("AIza") ? "gemini" : "openrouter";
+  const keyUnused = keyKind && settings.provider !== "auto" && settings.provider !== keyKind;
   useEffect(() => {
     if (!usesOpenRouter || orModels) return;
     fetch("/api/openrouter/models")
@@ -206,6 +208,9 @@ export default function Settings({ settings, onChange, config }) {
                   onChange={(e) => set("userKey", e.target.value.trim())}
                   placeholder="sk-or-…  or  AIza…"
                 />
+                {keyKind && (
+                  <span className={`chip ${keyUnused ? "warn" : "ok"}`}>{keyKind === "gemini" ? "Gemini key" : "OpenRouter key"}</span>
+                )}
                 <button
                   type="button"
                   className="eye"
@@ -221,6 +226,14 @@ export default function Settings({ settings, onChange, config }) {
             </span>
           </label>
         </div>
+        {keyUnused && (
+          <p className="set-foot warn">
+            This is {keyKind === "gemini" ? "a Gemini" : "an OpenRouter"} key, so it isn't used while{" "}
+            {settings.provider === "gemini" ? "Gemini" : "OpenRouter"} is picked. The app's own{" "}
+            {settings.provider === "gemini" ? "Gemini" : "OpenRouter"} key is used instead
+            {config?.passwordRequired ? " (needs the app password)" : ""}.
+          </p>
+        )}
         <p className="set-foot">
           {config?.passwordRequired ? "The password unlocks the app's AI keys and your saves. " : ""}
           Your own key replaces the app's keys and stays in this browser.
