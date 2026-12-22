@@ -1,10 +1,10 @@
-import { useEffect, useRef, useState } from "react";
-import { Bot, Check, ChevronDown, Cpu, Database, Eye, EyeOff, KeyRound, Lock, Route, Sparkles, X } from "lucide-react";
+import { useEffect, useState } from "react";
+import { Bot, Check, ChevronDown, Cpu, Database, Eye, EyeOff, KeyRound, Route, Sparkles, } from "lucide-react";
 import { GoogleDriveIcon } from "./Saves.jsx";
 import { driveRemembered, driveSignOut } from "./storage.js";
 
 const KEY = "photo-math-latex:settings";
-const DEFAULTS = { provider: "auto", password: "", userKey: "", saveTo: "server", orModel: "" };
+const DEFAULTS = { provider: "auto", userKey: "", saveTo: "server", orModel: "" };
 
 export function loadSettings() {
   try {
@@ -14,13 +14,11 @@ export function loadSettings() {
   }
 }
 
-export const authHeaders = (s) => (s.password ? { "X-App-Password": s.password } : {});
+export const authHeaders = () => ({}); // no app password any more
 
 export default function Settings({ settings, onChange, config }) {
   const [, refresh] = useState(0);
-  const [pwState, setPwState] = useState(""); // "", "checking", "ok", "bad"
   const [showKey, setShowKey] = useState(false);
-  const pwTimer = useRef(null);
   const [orModels, setOrModels] = useState(null); // free OpenRouter vision models
 
   const usesOpenRouter = settings.provider === "openrouter" || settings.provider === "auto";
@@ -44,35 +42,14 @@ export default function Settings({ settings, onChange, config }) {
     }
   };
 
-  // Check the password by itself shortly after typing stops (no "Check" button needed).
-  async function checkPassword(pw) {
-    if (!pw) return setPwState("");
-    setPwState("checking");
-    try {
-      const r = await fetch("/api/check-password", { method: "POST", headers: authHeaders({ password: pw }) });
-      const d = await r.json().catch(() => ({}));
-      setPwState(d.ok ? "ok" : "bad");
-    } catch {
-      setPwState("");
-    }
-  }
-  useEffect(() => {
-    if (config?.passwordRequired && settings.password) checkPassword(settings.password);
-  }, [config?.passwordRequired]);
-  const onPassword = (v) => {
-    set("password", v);
-    clearTimeout(pwTimer.current);
-    pwTimer.current = setTimeout(() => checkPassword(v), 500);
-  };
-
   const has = config?.providers ?? {};
   const ai = [
-    { k: "auto", icon: <Sparkles size={18} />, tone: "violet", title: "Automatic", sub: "OpenRouter, then Gemini", ready: has.openrouter || has.gemini },
-    { k: "openrouter", icon: <Route size={18} />, tone: "teal", title: "OpenRouter", sub: "Free models only", ready: has.openrouter },
-    { k: "gemini", icon: <Bot size={18} />, tone: "blue", title: "Gemini", sub: "Google's free tier", ready: has.gemini },
+    { k: "auto", icon: <Sparkles size={18} />, tone: "violet", title: "Automatic", sub: "OpenRouter, then Gemini", ready: has.openrouter || has.gemini || Boolean(keyKind) },
+    { k: "openrouter", icon: <Route size={18} />, tone: "teal", title: "OpenRouter", sub: keyKind === "openrouter" ? "Free models · your key" : "Free models only", ready: has.openrouter || keyKind === "openrouter" },
+    { k: "gemini", icon: <Bot size={18} />, tone: "blue", title: "Gemini", sub: "Google's free tier", ready: has.gemini || keyKind === "gemini" },
   ];
   const places = [
-    { k: "server", icon: <Database size={18} />, tone: "green", title: "App database", sub: "Supabase · password", ready: config?.storage },
+    { k: "server", icon: <Database size={18} />, tone: "green", title: "App database", sub: "Supabase", ready: config?.storage },
     { k: "gdrive", icon: <GoogleDriveIcon size={18} />, tone: "white", title: "Google Drive", sub: "Your own Drive", ready: Boolean(config?.googleClientId) },
   ];
   const saveTo = settings.saveTo === "gdrive" ? "gdrive" : "server";
@@ -163,38 +140,8 @@ export default function Settings({ settings, onChange, config }) {
       </div>
 
       <div className="set-group">
-        <h3 className="set-head">Access</h3>
+        <h3 className="set-head">Your own key</h3>
         <div className="set-card">
-          {config?.passwordRequired ? (
-            <label className="set-field">
-              <span className="set-ico slate"><Lock size={17} /></span>
-              <span className="set-text">
-                <strong>App password</strong>
-                <span className="field-wrap">
-                  <input
-                    type="password"
-                    autoComplete="current-password"
-                    value={settings.password}
-                    onChange={(e) => onPassword(e.target.value)}
-                    placeholder="Enter password"
-                  />
-                  {pwState === "ok" && <span className="chip ok"><Check size={12} strokeWidth={3} /> Correct</span>}
-                  {pwState === "bad" && <span className="chip bad"><X size={12} strokeWidth={3} /> Wrong</span>}
-                  {pwState === "checking" && <span className="spinner tiny" />}
-                </span>
-              </span>
-            </label>
-          ) : (
-            config && (
-              <div className="set-row static">
-                <span className="set-ico amber"><Lock size={17} /></span>
-                <span className="set-text">
-                  <strong>No app password</strong>
-                  <span>Anyone with the link can use the app's AI keys. Add APP_PASSWORD on Render to lock it.</span>
-                </span>
-              </div>
-            )
-          )}
           <label className="set-field">
             <span className="set-ico slate"><KeyRound size={17} /></span>
             <span className="set-text">
@@ -230,12 +177,10 @@ export default function Settings({ settings, onChange, config }) {
           <p className="set-foot warn">
             This is {keyKind === "gemini" ? "a Gemini" : "an OpenRouter"} key, so it isn't used while{" "}
             {settings.provider === "gemini" ? "Gemini" : "OpenRouter"} is picked. The app's own{" "}
-            {settings.provider === "gemini" ? "Gemini" : "OpenRouter"} key is used instead
-            {config?.passwordRequired ? " (needs the app password)" : ""}.
+            {settings.provider === "gemini" ? "Gemini" : "OpenRouter"} key is used instead.
           </p>
         )}
         <p className="set-foot">
-          {config?.passwordRequired ? "The password unlocks the app's AI keys and your saves. " : ""}
           Your own key replaces the app's keys and stays in this browser.
         </p>
       </div>

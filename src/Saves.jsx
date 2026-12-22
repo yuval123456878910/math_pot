@@ -61,7 +61,7 @@ export default function Saves({
   }
   useEffect(() => {
     if (config) load();
-  }, [settings.password, where, refreshKey, config, folder?.id]);
+  }, [where, refreshKey, config, folder?.id]);
 
   async function connectGoogle() {
     try {
@@ -194,9 +194,7 @@ export default function Saves({
       {error && (
         <div className="error">
           {error}{" "}
-          {/password/i.test(error) && (
-            <button className="btn small" onClick={onOpenSettings}>Open settings</button>
-          )}
+
         </div>
       )}
 

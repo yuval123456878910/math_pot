@@ -283,15 +283,7 @@ const app = express();
 app.use(express.json({ limit: "25mb" }));
 
 // ---------- access control ----------
-// APP_PASSWORD (Render env var): without it, anyone with the link can use the server's AI keys.
-// With it, a visitor must enter the password, or bring their own OpenRouter / Gemini key.
-const APP_PASSWORD = process.env.APP_PASSWORD || "";
-function passwordOk(req) {
-  if (!APP_PASSWORD) return true;
-  const given = Buffer.from(String(req.get("x-app-password") ?? ""));
-  const want = Buffer.from(APP_PASSWORD);
-  return given.length === want.length && crypto.timingSafeEqual(given, want);
-}
+// No app password: anyone with the link may use the app (and its server-side AI keys).
 
 async function recognizeWithGemini(gem, { image, mediaType, userText }) {
   let response;
@@ -348,7 +340,6 @@ function providerError(provider, error, whose = "the server's key") {
 
 app.get("/api/config", (_req, res) =>
   res.json({
-    passwordRequired: Boolean(APP_PASSWORD),
     providers: { openrouter: Boolean(OPENROUTER_KEY), gemini: Boolean(gemini) },
     storage: Boolean(db),
     googleClientId: process.env.GOOGLE_CLIENT_ID || "",
@@ -362,7 +353,6 @@ app.get("/api/openrouter/models", async (_req, res) => {
   res.json(freeVisionCache.models);
 });
 
-app.post("/api/check-password", (req, res) => res.json({ ok: passwordOk(req) }));
 
 app.post("/api/recognize", async (req, res) => {
   const { image, mediaType, hint } = req.body ?? {};
@@ -392,9 +382,8 @@ app.post("/api/recognize", async (req, res) => {
       return res.json(result);
     } catch (error) {
       console.error(error);
-      // The app's owner (right password) still gets the server's Gemini key as a backup.
-      // (No APP_PASSWORD set = the app is open, so the server's Gemini may be used.)
-      if (provider === "openrouter" && gemini && passwordOk(req) && ![401, 402, 403].includes(error.status)) {
+      // All free OpenRouter models failed: read it with the server's Gemini key instead.
+      if (provider === "openrouter" && gemini && ![401, 402, 403].includes(error.status)) {
         try {
           console.warn("All free OpenRouter models failed, falling back to the server's Gemini");
           return res.json({ ...(await recognizeWithGemini(gemini, job)), usedFallback: "gemini" });
@@ -407,11 +396,8 @@ app.post("/api/recognize", async (req, res) => {
       return res.status(status).json({ error: msg });
     }
   }
-  // (An own key for the other service is ignored here: the server's key is used, which needs the password.)
+  // (An own key for the other service is ignored here: the server's key is used.)
 
-  if (!passwordOk(req)) {
-    return res.status(401).json({ error: "Enter the app password in Settings, or add your own API key there." });
-  }
 
   // Server keys. "auto" = OpenRouter, then Gemini, then Claude.
   const order =
@@ -602,14 +588,6 @@ const cleanFolder = (f) => String(f ?? "").replace(/[\u0000-\u001f/\\]/g, " ").t
 function guardSaves(req, res) {
   if (!db) {
     res.status(503).json({ error: "Saving isn't set up yet: the server has no DATABASE_URL." });
-    return false;
-  }
-  if (!APP_PASSWORD) {
-    res.status(403).json({ error: "Saving needs APP_PASSWORD to be set on the server, so only you can see your saves." });
-    return false;
-  }
-  if (!passwordOk(req)) {
-    res.status(401).json({ error: "Enter the app password in Settings to use saved solutions." });
     return false;
   }
   return true;
